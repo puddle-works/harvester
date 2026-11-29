@@ -12,8 +12,9 @@ The repo was made from `puddle-works/puddle-template`, and `CLAUDE.md` cites
 in `puddle-works/puddleworks-apps`. That ADR holds the general reasoning for
 the pattern; it is not restated here.
 
-Why harvester in particular should be a swamp extension, rather than another
-kind of tool: **rationale not recorded.**
+Why harvester is a swamp extension (Mark, 2026-11-29): it's part of the
+Puddleworks products, which are all similar. Some of them are open source and
+some are commercial products.
 
 ## Decision
 
@@ -23,12 +24,8 @@ repo that holds only that puddle.
 
 ## Consequences
 
+- It stays similar to the other Puddleworks products.
 - It runs anywhere `swamp` runs and stores its records as swamp data.
 - It follows the shared puddle rules: workflows are `workflow-*.yaml` files
   with their own UUID, every workflow declares `maxReruns` and `maxWallClock`,
   and data reads by other workflows go in `contracts.ts` (see 0010).
-
-## Questions for Mark
-
-- Why a swamp extension for this, rather than a document, spreadsheet or
-  separate app?

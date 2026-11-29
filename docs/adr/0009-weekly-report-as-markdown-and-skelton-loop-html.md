@@ -15,7 +15,9 @@ stages out as on page 69: legend on the left, 0 bottom left, up to 1 and 2,
 down through 3 to 5, back through 6 to 0. The 2026.11.12.1 review led
 `report` to render both files before writing either.
 
-Why the page follows Capture's style: **rationale not recorded.**
+Why the page follows Capture's style (Mark, 2026-11-29): harvester is part of
+the Puddleworks products, which are all similar, open source and commercial
+alike. Capture is one of those products.
 
 ## Decision
 
@@ -33,7 +35,3 @@ list. `examples/preview.ts` serves the real renderer with fictional data.
 - A failed render writes neither file.
 - The team and platform bands are context only; Harvester doesn't record which
   team or platform an extension belongs to.
-
-## Questions for Mark
-
-- Why Capture's visual style for the report?
