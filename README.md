@@ -1,5 +1,81 @@
 # harvester
 
+> **Which branch this describes.** This README describes `main` at commit
+> `810a719` (extension version `2026.11.13.1`). The plain-language guide comes
+> first; the full reference that ships with the extension follows under
+> [Reference](#reference). Design decisions are in [docs/adr/](docs/adr/).
+
+## In plain words
+
+Harvester is a record-keeper for Swamp extensions that might deserve to become
+shared, supported tools.
+
+The idea comes from Matthew Skelton's "harvesting" diagram (Team Topologies).
+A team builds something useful for itself. Other teams notice it. A platform
+team agrees to look after it and offer it to everyone. Skelton's diagram shows
+that journey as a loop of stages, from "someone asks for a capability" through
+"a platform agrees to steward it" to "it's shared and people choose to use it".
+
+Harvester lets you put your own extensions on that loop and keep the evidence
+for each step: who found it, what it saves, who showed interest, what the
+platform and the original team agreed, and whether it was adopted, deferred or
+declined. Once a week it also notes how many times each extension has been
+pulled from the registry, and writes a report showing where everything stands.
+
+What it does **not** do: it never decides anything, never moves ownership,
+never publishes, deprecates or contacts anyone, and never forces a team to use
+anything. A person makes every move; Harvester only checks that the records
+exist and reports on them.
+
+**Current state (from the portfolio registry):** the weekly reading is working
+and 6 extensions are tracked. The registry hasn't recorded an intended outcome
+for the project yet.
+
+## How to use it, step by step
+
+You need `swamp` installed and signed in. You can only track extensions in the
+Swamp collectives you belong to.
+
+1. **Install it once.** Pull the extension, then create its model (called
+   `harvester`). The pull must come first, or the create step fails.
+2. **Start tracking an extension** with `track`, for example
+   `--input extension=@acme/tool --input stage=0`. Tracking starts at stage 0
+   or 1 (1 if you don't say).
+3. **Record evidence as it happens** with `record`: discovery notes, what it
+   improved, interest from others, the steward, the agreements. The table under
+   [Stages](#stages) says what each stage needs.
+4. **Move it on** with `advance`, one stage at a time, when a stage's evidence
+   is in place. Harvester refuses if something is missing and lists what.
+5. **Record a decision** with `decide`: `deferred` or `declined` (with a
+   reason) at any point before adoption, `active` to resume, or `adopted` once
+   both sides have agreed and the shared offering exists. Adoption can't be
+   withdrawn.
+6. **Run the weekly workflow**, `swamp workflow run @puddleworks/harvester-weekly`.
+   It takes this week's pull counts and writes two reports: a markdown file
+   and an HTML page that redraws Skelton's loop with your extensions on it.
+   Running it twice on the same day is safe.
+7. **Stop tracking** with `untrack`. Older stored versions keep the history.
+
+Platforms can also post a **call for capabilities** (`call`) before any
+extension exists; an extension then `answer`s it. Close a call with
+`closeCall`; a closed call can't be reopened.
+
+The exact commands are under [Use](#use). To see the HTML report without
+touching real data, run the preview under
+[Preview with synthetic data](#preview-with-synthetic-data).
+
+### For maintainers
+
+- `make test` runs the tests. CI also runs the shared puddle-tooling contract,
+  guardrail and publish dry-run checks, pinned to v0.2.3.
+- `make publish VISIBILITY=public DRY_RUN=1` is the publish dry run. Never
+  push with `--yes`.
+- The extension is published publicly under the MIT licence. Each release's
+  review report is committed in `swamp-extension-review/`. This README ships
+  with the extension, so editing it changes the content that review covers.
+
+## Reference
+
 A swamp extension implementing the activities in Matthew Skelton's harvesting
 diagram (Team Topologies, Conflux 2024). It records evidence of useful work,
 buyer interest, negotiation and collaboration, with explicit decisions to defer,
@@ -13,7 +89,7 @@ independent choice to use it at 56:36, and active knowledge diffusion at 1:00:55
 The evidence fields below are this implementation's way of recording those
 activities, not a checklist prescribed by Skelton.
 
-## Stages
+### Stages
 
 | Stage | Name | Evidence |
 | --- | --- | --- |
@@ -33,7 +109,7 @@ not to erasing an adopted capability's agreement, attribution and history.
 These are evidence records, not electronic signatures. Harvester checks that
 the records exist; a person must verify their content and both parties' consent.
 
-## Decisions and optional use
+### Decisions and optional use
 
 Stage describes the activity; `outcome` is `active`, `deferred`, `declined` or
 `adopted`. Use `decide` with a reason to defer or decline at any pre-adoption
@@ -53,7 +129,7 @@ justification and usability review. Adoption may mean supporting an integration
 while upstream maintenance stays with the source team; spell this out in the
 agreement. No automatic ownership transfer occurs.
 
-## Core
+### Core
 
 `harvest-core` is optional published classification, not a harvesting gate.
 Harvester flags the label if no explicit adoption is recorded. No new label or
@@ -67,7 +143,7 @@ for human review, not used as proof of value or automatic harvesting blockers.
 Review legal and operational readiness before a trial or adoption. Pull readings
 remain supporting context; growth is never required to move on.
 
-## Use
+### Use
 
 Only extensions in your own collectives can be tracked (checked against
 `swamp auth whoami`). Only the username and collectives are read from your
@@ -139,7 +215,7 @@ to adopt. Registry pull counts remain supporting context only.
 
 A second `refresh` on the same UTC day adds no reading, so a rerun is safe.
 
-### Preview with synthetic data
+#### Preview with synthetic data
 
 `examples/preview.ts` serves the real HTML renderer with 19 fictional extensions
 across two fictional collectives. It never reads the registry or writes tracking
@@ -153,12 +229,12 @@ DENO=$(swamp doctor extensions --json | jq -r '.denoPath')
 
 The server listens on port 8000 by default; set `PORT` to change it.
 
-## Reaching an owner
+### Reaching an owner
 
 Open an issue on the extension's repository, or post in the Lab. Do not collect
 profile emails.
 
-## Limits
+### Limits
 
 This remains a tracker for nominated extensions in your own collectives, not a
 registry-wide harvesting programme. Calls need no extension, and the report
@@ -174,7 +250,7 @@ from Skelton. No collective membership or publishing authority is changed.
 The registry keeps only a lifetime `pullCount`, so trends come from the weekly
 readings and cannot be backfilled. Every swamp command needs an account.
 
-## Existing records
+### Existing records
 
 New evidence fields default to empty on read; existing evidence, readings and
 history are preserved. Old free-text decisions and core labels are not converted
