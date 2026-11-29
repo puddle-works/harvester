@@ -15,7 +15,9 @@ the README's commands into two fenced blocks for the same check. `CLAUDE.md`
 says never to push with `--yes`, that `VISIBILITY` must equal the manifest,
 and that review reports are committed with the version they review.
 
-Why harvester is public rather than private: **rationale not recorded.**
+Why harvester is public rather than private (Mark, 2026-11-29): harvester is a
+proof of concept based on someone else's work, Matthew Skelton's harvesting
+diagram. Dredge, by contrast, is a product, so it is published privately.
 
 ## Decision
 
@@ -38,7 +40,3 @@ Why harvester is public rather than private: **rationale not recorded.**
   fresh review report.
 - `4d25216` says release 2026.11.13.1 was "not published"; whether it has
   been published since is not recorded.
-
-## Questions for Mark
-
-- Why publish harvester publicly?

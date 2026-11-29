@@ -8,7 +8,8 @@
 ## In plain words
 
 Harvester is a record-keeper for Swamp extensions that might deserve to become
-shared, supported tools.
+shared, supported tools. It's a proof of concept built on someone else's work,
+which is why it's published publicly.
 
 The idea comes from Matthew Skelton's "harvesting" diagram (Team Topologies).
 A team builds something useful for itself. Other teams notice it. A platform
