@@ -6,6 +6,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import {
   addReading,
+  agree,
   decide,
   newCandidate,
   openCall,
@@ -67,7 +68,7 @@ Deno.test("the HTML report shows blockers, escapes names and counts who can move
   const html = renderReportHtml([stuck, ready], T1);
   assert(
     html.includes(
-      "1 ready · 1 waiting for evidence · 0 adopted, paused or under review",
+      "1 ready · 1 waiting for evidence · 0 adopted, retired, paused or under review",
     ),
   );
   assert(html.includes("flowEvidence"));
@@ -104,7 +105,7 @@ Deno.test("reports distinguish closed outcomes and legacy adoption from missing 
   const html = renderReportHtml(candidates, T1);
   assert(
     html.includes(
-      "0 ready · 0 waiting for evidence · 4 adopted, paused or under review",
+      "0 ready · 0 waiting for evidence · 4 adopted, retired, paused or under review",
     ),
   );
   for (const label of ["Deferred", "Declined", "Adopted", "Review adoption"]) {
@@ -205,4 +206,77 @@ Deno.test("wave keeps outcomes at recorded stages, open calls at zero, and untra
   assert(html.includes("local interpretation"));
   assert(html.includes("<strong>4</strong>extensions"));
   assertEquals((wave.match(/href="#extension-/g) ?? []).length, 3);
+});
+
+Deno.test("reports show what the platform inspected, escaped in HTML", () => {
+  const c = record(newCandidate("@a/tool", 1, T0), {
+    inspectionNotes: "Licence <MIT> and docs read",
+  }, T1);
+  assert(
+    renderReport([c], T1).includes(
+      "Inspected 2026-11-13: Licence <MIT> and docs read",
+    ),
+  );
+  const html = renderReportHtml([c], T1);
+  assert(
+    html.includes("Inspected 2026-11-13: Licence &lt;MIT&gt; and docs read"),
+  );
+  assert(!html.includes("<MIT>"));
+});
+
+Deno.test("reports show each party's agreement and the credit", () => {
+  let c = record({ ...newCandidate("@a/tool", 1, T0), stage: 4 }, {
+    collaborationAgreement: "Two-team trial",
+    credit: "Payments team cut onboarding to a day",
+  }, T0);
+  c = agree(c, "collaboration", "platform", "platform-team", T1);
+  for (const report of [renderReport([c], T1), renderReportHtml([c], T1)]) {
+    assert(
+      report.includes(
+        "Trial handshake – platform: agreed (platform-team); original grouping: not recorded.",
+      ),
+    );
+    assert(!report.includes("Adoption handshake"));
+    assert(
+      report.includes(
+        "Value attributed to the original grouping: Payments team cut onboarding to a day",
+      ),
+    );
+  }
+});
+
+Deno.test("reports show a retired adoption with its reason, apart from adopted ones", () => {
+  const retired = {
+    ...newCandidate("@a/retired", 1, T0),
+    stage: 6 as const,
+    outcome: "retired" as const,
+    decision: "Superseded by <native> onboarding",
+  };
+  const md = renderReport([retired], T1);
+  assert(md.includes("| 6 Re-commoned (local interpretation) | retired |"));
+  assert(md.includes("No longer offered by the platform"));
+  assert(!md.includes("Legacy stage 6"));
+  const html = renderReportHtml([retired], T1);
+  assert(html.includes('class="wave-item retired"'));
+  assert(html.includes(">Retired<"));
+  assert(html.includes("Superseded by &lt;native&gt; onboarding"));
+  assert(html.includes("1 adopted, retired, paused or under review"));
+});
+
+Deno.test("an adoption recorded before each side agreed separately does not read as unagreed", () => {
+  const old = {
+    ...newCandidate("@a/old", 1, T0),
+    stage: 6 as const,
+    outcome: "adopted" as const,
+    collaborationAgreement: "Trial agreed",
+    adoptionAgreement: "Support agreed",
+  };
+  for (const report of [renderReport([old], T1), renderReportHtml([old], T1)]) {
+    assert(!report.includes("not recorded"));
+    assert(
+      report.includes(
+        "agreement was recorded separately",
+      ),
+    );
+  }
 });

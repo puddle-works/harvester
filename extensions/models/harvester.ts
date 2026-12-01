@@ -7,8 +7,12 @@
  * tracked, and only the username (or a collective token's collective) and
  * `collectives` are read from the account.
  *
- * Output: a `candidates` resource holding every tracked extension, and the
- * weekly `report` as a markdown file and as an HTML page.
+ * `assessSupply` also reads review files from public GitHub over HTTPS, or
+ * from an Amp-hosted repository with a shallow git clone, and logs nothing.
+ *
+ * Output: a `candidates` resource holding every tracked extension, the weekly
+ * `report` as a markdown file and as an HTML page, and the latest supply-side
+ * assessment as the `supply` resource and the `supplyReport` markdown file.
  *
  * @module
  */
@@ -16,6 +20,8 @@ import { z } from "npm:zod@4";
 import {
   addReading,
   advance,
+  agree,
+  type Agreement,
   answerCall,
   assertOwnCollective,
   type Candidate,
@@ -24,15 +30,28 @@ import {
   collectiveOf,
   decide,
   newCandidate,
+  noConsents,
   openCall,
   type Outcome,
   parseInfo,
   parseWhoami,
+  type Party,
   readToday,
   record,
   type RegistryFacts,
   type Stage,
 } from "./_lib/harvest.ts";
+import {
+  ampRepository,
+  assess,
+  type Assessment,
+  githubRepository,
+  parseReviewFiles,
+  parseSupply,
+  renderSupply,
+  type Review,
+  type ReviewFile,
+} from "./_lib/supply.ts";
 import {
   type CollectiveInventory,
   renderReport,
@@ -43,7 +62,22 @@ import {
 export const GlobalArgsSchema = z.object({});
 
 const StageSchema = z.number().int().min(0).max(6);
-const OutcomeSchema = z.enum(["active", "deferred", "declined", "adopted"]);
+const OutcomeSchema = z.enum([
+  "active",
+  "deferred",
+  "declined",
+  "adopted",
+  "retired",
+]);
+const AgreementSchema = z.enum(["collaboration", "adoption"]);
+const PartySchema = z.enum(["platform", "source"]);
+const ConsentSchema = z.object({ by: z.string(), at: z.string() }).nullable()
+  .default(null);
+// Records written before each party agreed separately have no consents.
+const HandshakeSchema = z.object({
+  platform: ConsentSchema,
+  source: ConsentSchema,
+}).default(() => ({ platform: null, source: null }));
 
 const CandidateSchema = z.object({
   extension: z.string(),
@@ -68,9 +102,19 @@ const CandidateSchema = z.object({
   showcases: z.array(z.object({ where: z.string(), at: z.string() })),
   interest: z.string().nullable().default(null),
   negotiationNotes: z.string().nullable(),
+  // Records from before inspections were required have none.
+  inspection: z.object({
+    notes: z.string(),
+    at: z.string(),
+    seen: z.array(z.enum(["licence", "repository", "score"])),
+  }).nullable().default(null),
   collaborationAgreement: z.string().nullable().default(null),
   collaborationNotes: z.string().nullable().default(null),
   adoptionAgreement: z.string().nullable().default(null),
+  consents: z.object({
+    collaboration: HandshakeSchema,
+    adoption: HandshakeSchema,
+  }).default(noConsents),
   offeringRef: z.string().nullable().default(null),
   reuseNotes: z.string().nullable().default(null),
   decision: z.string().nullable(),
@@ -172,6 +216,216 @@ export const swampRegistry: RegistryPort = {
   },
 };
 
+/** Where the supply-side assessment reads its facts. Tests pass a stub. */
+export interface SupplySource {
+  /** The raw `swamp extension info --json` output. */
+  info(extension: string): Promise<Record<string, unknown>>;
+  /**
+   * The repository's review files as text; null when they cannot be read.
+   * Throws when the read failed for a reason that says nothing about the
+   * repository, such as a rate limit, an outage or a timeout.
+   */
+  reviews(repository: string): Promise<ReviewFile[] | null>;
+}
+
+/** Longest a single network read may take. */
+const FETCH_TIMEOUT_MS = 15_000;
+/** Longest a git command may take. */
+const GIT_TIMEOUT_MS = 60_000;
+/** Largest review file read; larger ones are reported as not valid rubrics. */
+const MAX_REVIEW_BYTES = 1_000_000;
+/** Most review files read from one repository. */
+const MAX_REVIEW_FILES = 20;
+
+/** A status that says nothing about the repository itself. */
+const transient = (status: number) =>
+  status === 403 || status === 429 || status >= 500;
+
+/** Read a body as text, or null if it is larger than the cap. */
+async function cappedText(response: Response): Promise<string | null> {
+  const length = Number(response.headers.get("content-length") ?? 0);
+  if (length > MAX_REVIEW_BYTES) {
+    await response.body?.cancel();
+    return null;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_REVIEW_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.length;
+  }
+  return new TextDecoder().decode(all);
+}
+
+const RAW_HOST = "https://raw.githubusercontent.com/";
+
+/**
+ * Review files from a public GitHub repository, without credentials. Null
+ * when the repository can't be read publicly; throws on a rate limit, an
+ * outage or a timeout. Files are fetched only from raw.githubusercontent.com.
+ */
+export async function githubReviews(
+  owner: string,
+  repo: string,
+  get: typeof fetch = fetch,
+): Promise<ReviewFile[] | null> {
+  const read = async (url: string, init: RequestInit = {}) => {
+    const response = await get(url, {
+      ...init,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (transient(response.status)) {
+      await response.body?.cancel();
+      throw new Error(`GitHub refused the read (${response.status})`);
+    }
+    return response;
+  };
+  const api = `https://api.github.com/repos/${owner}/${repo}`;
+  const listing = await read(`${api}/contents/swamp-extension-review`, {
+    headers: { accept: "application/vnd.github+json" },
+  });
+  if (listing.status === 404) {
+    await listing.body?.cancel();
+    // A missing folder and a private repository look the same here.
+    const exists = await read(api);
+    await exists.body?.cancel();
+    return exists.ok ? [] : null;
+  }
+  if (!listing.ok) {
+    await listing.body?.cancel();
+    return null;
+  }
+  const parsed = z.array(
+    z.object({ name: z.string(), download_url: z.string().nullable() }),
+  ).safeParse(await listing.json());
+  // swamp-extension-review is a file, not a folder: not a valid rubric.
+  if (!parsed.success) return [{ name: "swamp-extension-review", text: null }];
+  const out: ReviewFile[] = [];
+  for (const entry of parsed.data.slice(0, MAX_REVIEW_FILES)) {
+    if (!entry.name.endsWith(".json") || !entry.download_url) continue;
+    if (!entry.download_url.startsWith(RAW_HOST)) {
+      // Never fetched from anywhere else.
+      out.push({ name: entry.name, text: null });
+      continue;
+    }
+    const file = await read(entry.download_url);
+    if (!file.ok) {
+      await file.body?.cancel();
+      out.push({ name: entry.name, text: null });
+      continue;
+    }
+    out.push({ name: entry.name, text: await cappedText(file) });
+  }
+  return out;
+}
+
+/**
+ * Review files from an Amp-hosted repository: a shallow, blobless clone
+ * without a checkout, with the runner's own git credentials, into a temporary
+ * directory that is removed afterwards. Only the review files' blobs are
+ * fetched. Null when the clone fails; throws when git times out.
+ */
+async function ampReviews(url: string): Promise<ReviewFile[] | null> {
+  const dir = await Deno.makeTempDir({ prefix: "harvester-review-" });
+  const git = async (args: string[]) => {
+    const signal = AbortSignal.timeout(GIT_TIMEOUT_MS);
+    const result = await new Deno.Command("git", {
+      args,
+      stdout: "piped",
+      // Piped stderr would be held open by git-remote-http after git is
+      // killed, so .output() would outlive the timeout.
+      stderr: "null",
+      signal,
+      env: {
+        // Never wait for a password prompt.
+        GIT_TERMINAL_PROMPT: "0",
+        // Give up on a transfer slower than 1 kB/s for 30 s.
+        GIT_HTTP_LOW_SPEED_LIMIT: "1000",
+        GIT_HTTP_LOW_SPEED_TIME: "30",
+      },
+    }).output();
+    if (signal.aborted) throw new Error(`git ${args[0]} timed out`);
+    return result;
+  };
+  try {
+    const clone = await git([
+      "clone",
+      "--quiet",
+      "--depth",
+      "1",
+      "--filter=blob:none",
+      "--no-checkout",
+      "--",
+      url,
+      dir,
+    ]);
+    if (!clone.success) return null;
+    // Blob entries only, with their sizes: a folder or link named *.json is
+    // not a rubric, and an oversized blob is never read.
+    const listed = await git([
+      "-C",
+      dir,
+      "ls-tree",
+      "-z",
+      "--long",
+      "HEAD",
+      "swamp-extension-review/",
+    ]);
+    if (!listed.success) return null;
+    const out: ReviewFile[] = [];
+    // -z: paths are not quoted, so unusual names are read as they are.
+    const lines = new TextDecoder().decode(listed.stdout).split("\0")
+      .filter((line) => line.endsWith(".json")).slice(0, MAX_REVIEW_FILES);
+    for (const line of lines) {
+      const match = /^(\d+) (\w+) ([0-9a-f]+) +(-|\d+)\t(.+)$/s.exec(line);
+      if (!match) continue;
+      const [, mode, type, sha, size, path] = match;
+      const name = path.slice(path.lastIndexOf("/") + 1);
+      if (
+        type !== "blob" || mode === "120000" || Number(size) > MAX_REVIEW_BYTES
+      ) {
+        out.push({ name, text: null });
+        continue;
+      }
+      const file = await git(["-C", dir, "cat-file", "blob", sha]);
+      out.push({
+        name,
+        text: file.success ? new TextDecoder().decode(file.stdout) : null,
+      });
+    }
+    return out;
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+/** The registry through the swamp CLI; review files from GitHub or Amp. */
+export const swampSupply: SupplySource = {
+  info: (extension) => swampJson(["extension", "info", extension]),
+  reviews: (repository) => {
+    const amp = ampRepository(repository);
+    if (amp) return ampReviews(amp);
+    const github = githubRepository(repository);
+    // Other hosts are never tried; the assessment says so.
+    if (!github) return Promise.resolve(null);
+    return githubReviews(github.owner, github.repo);
+  },
+};
+
 interface Ctx {
   readResource?: (name: string) => Promise<Record<string, unknown> | null>;
   writeResource: (
@@ -213,11 +467,39 @@ function tracked(store: Store, extension: string): Candidate {
 }
 
 const Registry = z.any().optional().describe("Test hook: a registry stub.");
+const Supply = z.any().optional().describe("Test hook: a supply source stub.");
+
+const BarrierSchema = z.object({ key: z.string(), text: z.string() });
+const SupplySchema = z.object({
+  takenAt: z.string(),
+  collectives: z.array(z.string()),
+  unreadable: z.array(z.string()),
+  // Older assessments predate this field.
+  unchecked: z.array(z.string()).default([]),
+  assessments: z.array(z.object({
+    extension: z.string(),
+    version: z.string().nullable(),
+    review: z.object({
+      version: z.string(),
+      reviewedAt: z.string(),
+      issues: z.array(z.string()),
+    }).nullable(),
+    reviewChecked: z.boolean().default(true),
+    barriers: z.array(BarrierSchema),
+    draft: z.object({
+      title: z.string(),
+      description: z.string(),
+      currentProcess: z.string(),
+      candidateExtensions: z.array(z.string()),
+      sourceRef: z.string(),
+    }).nullable(),
+  })),
+});
 
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.11.13.1",
+  version: "2026.12.01.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -247,6 +529,12 @@ export const model = {
         "Adds the collective harvesting wave and untracked inventory. Stored evidence is unchanged. HTML reports now use the distinct weekly-html instance name.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.01.1",
+      description:
+        "Adds the platform's inspection, each party's own agreement to a trial and to adoption, retiring an adoption, and the supply-side assessment (assessSupply). Stored records load with no inspection and nobody's agreement; old agreement text is kept as terms, not read as consent.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   resources: {
     candidates: {
@@ -256,10 +544,24 @@ export const model = {
       // History lives inside the document, but keep many versions anyway.
       garbageCollection: 200,
     },
+    supply: {
+      description:
+        "The latest supply-side assessment: adoption barriers per extension in your own collectives, and draft Capture requests. Never logged anywhere.",
+      schema: SupplySchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 52,
+    },
   },
   files: {
     report: {
       description: "The weekly stage report.",
+      contentType: "text/markdown",
+      lifetime: "infinite" as const,
+      garbageCollection: 52,
+    },
+    supplyReport: {
+      description:
+        "The supply-side assessment as markdown: barriers per extension, then the draft requests.",
       contentType: "text/markdown",
       lifetime: "infinite" as const,
       garbageCollection: 52,
@@ -388,14 +690,17 @@ export const model = {
           "Interested consumers/platforms and their feedback; not an adoption commitment.",
         ),
         negotiationNotes: z.string().optional(),
+        inspectionNotes: z.string().optional().describe(
+          "What the platform inspected and found, including any readiness flags. Needed before a trial and before adoption; replaces the last inspection.",
+        ),
         collaborationAgreement: z.string().optional().describe(
-          "Both parties' agreement to a trial, including scope and care responsibilities.",
+          "The terms of the trial: scope and care responsibilities. Each party agrees with agree; new terms clear earlier agreement.",
         ),
         collaborationNotes: z.string().optional().describe(
           "Trial feedback, original team's needs and resulting changes.",
         ),
         adoptionAgreement: z.string().optional().describe(
-          "Both parties' acceptance and maintenance/support responsibilities; consumers remain free to choose.",
+          "The terms of the adoption: maintenance and support responsibilities; consumers remain free to choose. Each party agrees with agree; new terms clear earlier agreement.",
         ),
         offeringRef: z.string().optional().describe(
           "Link to the usable offering, documentation and support route.",
@@ -406,7 +711,9 @@ export const model = {
         decision: z.string().optional().describe(
           "Legacy free-text notes only. Use decide to set an outcome.",
         ),
-        credit: z.string().optional(),
+        credit: z.string().optional().describe(
+          "The value recognised, attributed back to the original grouping.",
+        ),
       }),
       execute: async (
         args: { extension: string } & Record<string, string | undefined>,
@@ -423,9 +730,42 @@ export const model = {
         return save(context, state);
       },
     },
+    agree: {
+      description:
+        "Record that one party agrees to the recorded terms of the trial (collaboration) or of the adoption. The handshake needs the platform and the original grouping to agree separately.",
+      arguments: z.object({
+        extension: z.string(),
+        to: AgreementSchema,
+        party: PartySchema.describe(
+          "platform, or source for the original grouping.",
+        ),
+        by: z.string().trim().min(1).describe(
+          "The team or role that agreed; no contact details.",
+        ),
+      }),
+      execute: async (
+        args: { extension: string; to: Agreement; party: Party; by: string },
+        context: Ctx,
+      ) => {
+        const state = await load(context);
+        const store = state.candidates;
+        store[args.extension] = agree(
+          tracked(store, args.extension),
+          args.to,
+          args.party,
+          args.by,
+        );
+        context.logger.info("{party} agrees to the {to} terms for {e}", {
+          party: args.party,
+          to: args.to,
+          e: args.extension,
+        });
+        return save(context, state);
+      },
+    },
     decide: {
       description:
-        "Record a reasoned defer, decline, resume (active), or adoption decision. Adoption requires agreement evidence at stage 5 and records stage 6. No registry writes or ownership transfer.",
+        "Record a reasoned defer, decline, resume (active), adoption or retirement decision. Adoption requires an inspection and both parties' agreement at stage 5, and records stage 6. Retiring ends an adoption and keeps its record. No registry writes or ownership transfer.",
       arguments: z.object({
         extension: z.string(),
         outcome: OutcomeSchema,
@@ -523,6 +863,94 @@ export const model = {
           to: args.to,
         });
         return save(context, state);
+      },
+    },
+    assessSupply: {
+      description:
+        "Assess every extension in your own collectives for adoption barriers, from the registry entry and the repository's swamp-extension-review files, and draft one @puddleworks/capture-log-request input per extension with barriers. Logs nothing in Capture, tracks nothing and changes no extension.",
+      arguments: z.object({ _registry: Registry, _supply: Supply }),
+      execute: async (
+        args: { _registry?: RegistryPort; _supply?: SupplySource },
+        context: Ctx,
+      ) => {
+        const reg = args._registry ?? swampRegistry;
+        const source = args._supply ?? swampSupply;
+        const who = await reg.whoami();
+        const collectives = [
+          ...new Set(who.collectives.map((c) => c.toLowerCase())),
+        ];
+        const names: string[] = [];
+        for (const collective of collectives) {
+          // Scope locally too; do not trust a search result's prefix match.
+          names.push(
+            ...(await reg.list(collective)).filter((name) =>
+              name.toLowerCase().startsWith(`@${collective}/`)
+            ),
+          );
+        }
+        const now = new Date().toISOString();
+        const assessments: Assessment[] = [];
+        const unreadable: string[] = [];
+        const unchecked: { extension: string; reason: string }[] = [];
+        for (const name of [...new Set(names)].sort()) {
+          try {
+            const facts = parseSupply(await source.info(name));
+            let reviews: Review[] | null | undefined = null;
+            let broken: string[] = [];
+            if (facts.repository) {
+              try {
+                const files = await source.reviews(facts.repository);
+                if (files) ({ reviews, broken } = parseReviewFiles(files));
+              } catch (error) {
+                reviews = undefined;
+                unchecked.push({
+                  extension: name,
+                  reason: error instanceof Error
+                    ? error.message
+                    : String(error),
+                });
+                context.logger.warn("Could not read reviews for {e}: {error}", {
+                  e: name,
+                  error: error instanceof Error ? error.message : String(error),
+                });
+              }
+            }
+            assessments.push(assess(facts, reviews, now, broken));
+          } catch (error) {
+            // One unreadable extension must not lose the others.
+            unreadable.push(name);
+            context.logger.warn("Could not read {e}: {error}", {
+              e: name,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+        const markdown = renderSupply(
+          assessments,
+          unreadable,
+          now,
+          collectives,
+          unchecked,
+        );
+        const stored = SupplySchema.parse({
+          takenAt: now,
+          collectives,
+          unreadable,
+          unchecked: unchecked.map((u) => u.extension),
+          assessments,
+        });
+        const data = await context.writeResource("supply", "supply", stored);
+        const file = await context.createFileWriter("supplyReport", "supply-md")
+          .writeText(markdown);
+        context.logger.info(
+          "Assessed {n} extension(s): {drafts} draft request(s), {failed} unreadable",
+          {
+            n: assessments.length,
+            drafts: assessments.filter((a) => a.draft).length,
+            failed: unreadable.length,
+          },
+        );
+        return { dataHandles: [data, file] };
       },
     },
     report: {

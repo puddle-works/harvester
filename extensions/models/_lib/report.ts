@@ -5,6 +5,7 @@
  * @module
  */
 import {
+  type Agreement,
   blockers,
   type Candidate,
   type CapabilityCall,
@@ -67,13 +68,64 @@ function change(c: Candidate): string {
   return d > 0 ? `+${d}` : `${d}`;
 }
 
+/** Who has agreed to the recorded terms, or null when there are no terms. */
+function handshake(c: Candidate, to: Agreement): string | null {
+  const terms = to === "collaboration"
+    ? c.collaborationAgreement
+    : c.adoptionAgreement;
+  if (!terms) return null;
+  const settled = c.outcome === "adopted" || c.outcome === "retired";
+  if (
+    settled && !c.consents[to].platform && !c.consents[to].source
+  ) {
+    // Adopted before each side's agreement was recorded; agree can't add it now.
+    return `${
+      to === "collaboration" ? "Trial" : "Adoption"
+    } terms agreed before each side's agreement was recorded separately.`;
+  }
+  const side = (name: string, consent: { by: string } | null) =>
+    `${name}: ${consent ? `agreed (${consent.by})` : "not recorded"}`;
+  return `${to === "collaboration" ? "Trial" : "Adoption"} handshake – ${
+    side("platform", c.consents[to].platform)
+  }; ${side("original grouping", c.consents[to].source)}.`;
+}
+
+/** The recorded facts under a candidate's status, as plain text. */
+function details(c: Candidate): string[] {
+  const out: string[] = [];
+  if (c.inspection) {
+    out.push(
+      `Inspected ${c.inspection.at.slice(0, 10)}: ${c.inspection.notes}`,
+    );
+  }
+  for (const to of ["collaboration", "adoption"] as const) {
+    const line = handshake(c, to);
+    if (line) out.push(line);
+  }
+  if (c.credit) {
+    out.push(`Value attributed to the original grouping: ${c.credit}`);
+  }
+  if (c.decision) out.push(`Decision notes: ${c.decision}`);
+  if (c.reuseNotes) out.push(`Reuse review: ${c.reuseNotes}`);
+  return out;
+}
+
 function progress(c: Candidate) {
   if (c.outcome === "adopted") {
     return {
       ready: false,
       label: "Adopted",
       message:
-        "Available for voluntary use. Record reuseNotes; start new discovery separately.",
+        "Available for voluntary use. Record reuseNotes; start new discovery separately, and retire it with decide when the platform stops offering it.",
+      stops: [],
+    };
+  }
+  if (c.outcome === "retired") {
+    return {
+      ready: false,
+      label: "Retired",
+      message:
+        "No longer offered by the platform. The agreement, attribution and history are kept.",
       stops: [],
     };
   }
@@ -177,8 +229,7 @@ export function renderReport(
       state.message,
     );
     if (c.callId) out.push(`Answers call: ${c.callId}`);
-    if (c.decision) out.push(`Decision notes: ${c.decision}`);
-    if (c.reuseNotes) out.push(`Reuse review: ${c.reuseNotes}`);
+    for (const line of details(c)) out.push(line);
     for (const s of state.stops) out.push(`- ${s}`);
     for (const f of flags(c)) out.push(`- Flag: ${f}`);
     out.push("");
@@ -276,6 +327,8 @@ a:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
 .wave-item.declined .wave-status{color:#fda4af}
 .wave-item.adopted{border-left:3px solid #c4b5fd}
 .wave-item.adopted .wave-status{color:#c4b5fd}
+.wave-item.retired{border-left:3px dotted #c4b5fd}
+.wave-item.retired .wave-status{color:var(--text2)}
 .wave-item.call{border-left-style:dashed}
 .stage-empty{font-size:11px;color:var(--text2);padding-left:34px}
 .wave-caption{font-size:12px;color:var(--text2);max-width:980px}
@@ -485,7 +538,7 @@ export function renderReportHtml(
   const settled = candidates.length - ready - waiting;
   const title = candidates.length === 0
     ? "No extensions are tracked"
-    : `${ready} ready · ${waiting} waiting for evidence · ${settled} adopted, paused or under review`;
+    : `${ready} ready · ${waiting} waiting for evidence · ${settled} adopted, retired, paused or under review`;
   const rows = candidates.map((c, index) => {
     const state = states[index];
     const last = c.readings.at(-1);
@@ -514,13 +567,8 @@ export function renderReportHtml(
           ? `<div class="state">Answers call: ${escapeHtml(c.callId)}</div>`
           : ""
       }${
-        c.decision
-          ? `<div class="state">Decision notes: ${escapeHtml(c.decision)}</div>`
-          : ""
-      }${
-        c.reuseNotes
-          ? `<div class="state">Reuse review: ${escapeHtml(c.reuseNotes)}</div>`
-          : ""
+        details(c).map((line) => `<div class="state">${escapeHtml(line)}</div>`)
+          .join("")
       }${
         items.length === 0
           ? ""

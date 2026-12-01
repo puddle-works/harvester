@@ -14,7 +14,21 @@
 export type Stage = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 /** A harvesting decision, independent of the activity stage. */
-export type Outcome = "active" | "deferred" | "declined" | "adopted";
+export type Outcome =
+  | "active"
+  | "deferred"
+  | "declined"
+  | "adopted"
+  | "retired";
+
+/** Every outcome, for validation. */
+export const OUTCOMES: readonly Outcome[] = [
+  "active",
+  "deferred",
+  "declined",
+  "adopted",
+  "retired",
+];
 
 /**
  * Node 0: a platform area posts a call for a capability it needs. A call
@@ -27,6 +41,33 @@ export interface CapabilityCall {
   openedAt: string;
   closedAt: string | null;
   closeNote: string | null;
+}
+
+/** The two sides of the handshake: the platform and the original grouping. */
+export type Party = "platform" | "source";
+
+/** What a party agrees to: the trial, then the adoption. */
+export type Agreement = "collaboration" | "adoption";
+
+/** One party's agreement to the recorded terms. */
+export interface Consent {
+  /** The team or role that agreed. */
+  by: string;
+  at: string;
+}
+
+/** Each party's agreement, or null until it is recorded. */
+export type Handshake = Record<Party, Consent | null>;
+
+/** A registry fact worth inspecting before a trial or an adoption. */
+export type ReadinessKey = "licence" | "repository" | "score";
+
+/** What the platform inspected and found before shaking hands. */
+export interface Inspection {
+  notes: string;
+  at: string;
+  /** The readiness concerns the registry showed when it was recorded. */
+  seen: ReadinessKey[];
 }
 
 /** Optional registry classification; never evidence of an agreement. */
@@ -93,12 +134,17 @@ export interface Candidate {
   showcases: { where: string; at: string }[];
   interest: string | null;
   negotiationNotes: string | null;
+  inspection: Inspection | null;
+  /** The terms of the trial; each party agrees to them in `consents`. */
   collaborationAgreement: string | null;
   collaborationNotes: string | null;
+  /** The terms of the adoption; each party agrees to them in `consents`. */
   adoptionAgreement: string | null;
+  consents: Record<Agreement, Handshake>;
   offeringRef: string | null;
   reuseNotes: string | null;
   decision: string | null;
+  /** The value recognised, attributed back to the original grouping. */
   credit: string | null;
   /** The pull count when stage 5 began, for the before/after comparison. */
   baselinePulls: number | null;
@@ -119,6 +165,8 @@ export type Evidence = Partial<
     valueStatement: string;
     interest: string;
     negotiationNotes: string;
+    /** What the platform inspected and found. Replaces the last inspection. */
+    inspectionNotes: string;
     collaborationAgreement: string;
     collaborationNotes: string;
     adoptionAgreement: string;
@@ -159,6 +207,14 @@ export function assertOwnCollective(
   }
 }
 
+/** Nobody has agreed to anything yet. */
+export function noConsents(): Record<Agreement, Handshake> {
+  return {
+    collaboration: { platform: null, source: null },
+    adoption: { platform: null, source: null },
+  };
+}
+
 /** Start tracking an extension at stage 0 or 1. */
 export function newCandidate(
   extension: string,
@@ -187,9 +243,11 @@ export function newCandidate(
     showcases: [],
     interest: null,
     negotiationNotes: null,
+    inspection: null,
     collaborationAgreement: null,
     collaborationNotes: null,
     adoptionAgreement: null,
+    consents: noConsents(),
     offeringRef: null,
     reuseNotes: null,
     decision: null,
@@ -242,28 +300,105 @@ const TEXT_FIELDS = [
   "credit",
 ] as const;
 
-/** Set the evidence a person supplies. Empty values are refused. */
+/** The terms each agreement's consents refer to. */
+const TERMS: Record<Agreement, "collaborationAgreement" | "adoptionAgreement"> =
+  {
+    collaboration: "collaborationAgreement",
+    adoption: "adoptionAgreement",
+  };
+
+/** What both parties shook hands on; fixed once the capability is adopted. */
+const AGREED = ["collaborationAgreement", "adoptionAgreement", "credit"];
+
+/**
+ * Set the evidence a person supplies. Empty values are refused. Changing an
+ * agreement's terms clears the consents given to the old terms.
+ */
 export function record(
   candidate: Candidate,
   evidence: Evidence,
   now: string = new Date().toISOString(),
 ): Candidate {
   const next = { ...candidate };
+  const settled = candidate.outcome === "adopted" ||
+    candidate.outcome === "retired";
   for (const [key, value] of Object.entries(evidence)) {
     if (value === undefined) continue;
-    const known = key === "showcase" ||
+    const known = key === "showcase" || key === "inspectionNotes" ||
       (TEXT_FIELDS as readonly string[]).includes(key);
     if (!known) throw new Error(`Unknown field '${key}'.`);
     if (typeof value !== "string" || value.trim() === "") {
       throw new Error(`'${key}' must not be empty.`);
     }
+    if (settled && AGREED.includes(key)) {
+      throw new Error(
+        `'${key}' is what both parties agreed when ${candidate.extension} was adopted; it is kept as agreed.`,
+      );
+    }
     if (key === "showcase") {
       next.showcases = [...next.showcases, { where: value.trim(), at: now }];
+    } else if (key === "inspectionNotes") {
+      next.inspection = {
+        notes: value.trim(),
+        at: now,
+        seen: readiness(candidate.facts).map((r) => r.key),
+      };
     } else {
+      for (const agreement of ["collaboration", "adoption"] as const) {
+        if (key === TERMS[agreement] && value.trim() !== candidate[key]) {
+          next.consents = {
+            ...next.consents,
+            [agreement]: { platform: null, source: null },
+          };
+        }
+      }
       (next as Record<string, unknown>)[key] = value.trim();
     }
   }
   return next;
+}
+
+const PARTY_NAMES: Record<Party, string> = {
+  platform: "the platform",
+  source: "the original grouping",
+};
+
+/**
+ * Record one party's agreement to the terms already recorded. The handshake
+ * needs both parties, so one party cannot agree for the other.
+ */
+export function agree(
+  candidate: Candidate,
+  to: Agreement,
+  party: Party,
+  by: string,
+  now: string = new Date().toISOString(),
+): Candidate {
+  if (!Object.hasOwn(TERMS, to)) throw new Error("Unknown agreement.");
+  if (!Object.hasOwn(PARTY_NAMES, party)) throw new Error("Unknown party.");
+  if (!by.trim()) throw new Error("Say which team or role agreed (by).");
+  if (candidate.outcome !== "active") {
+    throw new Error(
+      `${candidate.extension} is ${candidate.outcome}; only an active candidate takes new agreements.`,
+    );
+  }
+  if (!candidate[TERMS[to]]) {
+    throw new Error(
+      `Record the terms first (${TERMS[to]}); a party agrees to terms.`,
+    );
+  }
+  if (to === "adoption" && candidate.stage < 5) {
+    throw new Error(
+      "Adoption is agreed after the period of collaboration (stage 5).",
+    );
+  }
+  return {
+    ...candidate,
+    consents: {
+      ...candidate.consents,
+      [to]: { ...candidate.consents[to], [party]: { by: by.trim(), at: now } },
+    },
+  };
 }
 
 const CALL_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -319,29 +454,91 @@ export function answerCall(
   return { ...candidate, callId: id };
 }
 
-function adoptionBlockers(c: Candidate): string[] {
+/** The registry facts a platform should inspect, with the reason for each. */
+export function readiness(
+  facts: RegistryFacts | null,
+): { key: ReadinessKey; text: string }[] {
+  if (!facts) return [];
+  const out: { key: ReadinessKey; text: string }[] = [];
+  if (!facts.license) {
+    out.push({
+      key: "licence",
+      text: "review the missing licence before reuse.",
+    });
+  }
+  if (!facts.repositoryVerified) {
+    out.push({ key: "repository", text: "the repository is not verified." });
+  }
+  if ((facts.scorePercentage ?? 0) < MIN_SCORE) {
+    out.push({
+      key: "score",
+      text: `quality score is below the local guideline of ${MIN_SCORE}.`,
+    });
+  }
+  return out;
+}
+
+/** "The platform inspects it": before the handshake, and of what is known now. */
+function inspectionBlockers(c: Candidate): string[] {
+  if (!c.inspection) {
+    return ["Record what the platform inspected and found (inspectionNotes)."];
+  }
+  const seen = c.inspection.seen;
+  const unseen = readiness(c.facts).filter((r) => !seen.includes(r.key));
+  if (unseen.length === 0) return [];
+  return [
+    `Inspect again (inspectionNotes): since the inspection of ${
+      c.inspection.at.slice(0, 10)
+    } the registry shows a concern with the ${
+      unseen.map((r) => r.key).join(", ")
+    }.`,
+  ];
+}
+
+/** Terms, then each party's own agreement to them. */
+function handshakeBlockers(c: Candidate, to: Agreement): string[] {
+  if (!c[TERMS[to]]) {
+    return [
+      to === "collaboration"
+        ? "Record the terms of the trial: scope and care responsibilities (collaborationAgreement)."
+        : "Record the terms of the adoption: maintenance and support responsibilities (adoptionAgreement).",
+    ];
+  }
+  return (["platform", "source"] as const)
+    .filter((party) => !c.consents[to][party])
+    .map((party) =>
+      `Record that ${
+        PARTY_NAMES[party]
+      } agrees to the ${to} terms (agree to=${to} party=${party}).`
+    );
+}
+
+/** What a trial needs: named parties, a negotiation, an inspection, a handshake. */
+function collaborationBlockers(c: Candidate): string[] {
   const out: string[] = [];
   if (!c.platform) out.push("Name the adopting platform (platform).");
   if (!c.steward) out.push("Name the steward (steward).");
   if (!c.negotiationNotes) {
     out.push("Record the negotiation notes (negotiationNotes).");
   }
-  if (!c.collaborationAgreement) {
-    out.push(
-      "Record both parties' agreement to collaborate (collaborationAgreement).",
-    );
-  }
+  out.push(...inspectionBlockers(c));
+  out.push(...handshakeBlockers(c, "collaboration"));
+  return out;
+}
+
+function adoptionBlockers(c: Candidate): string[] {
+  const out = collaborationBlockers(c);
   if (!c.collaborationNotes) {
     out.push(
       "Record trial feedback and the originating team's needs (collaborationNotes).",
     );
   }
-  if (!c.adoptionAgreement) {
+  out.push(...handshakeBlockers(c, "adoption"));
+  if (!c.credit) {
     out.push(
-      "Record both parties' adoption agreement and responsibilities (adoptionAgreement).",
+      "Record the value recognised and attribute it back to the original grouping (credit).",
     );
   }
-  if (!c.credit) out.push("Credit the original author (credit).");
   if (!c.offeringRef) {
     out.push(
       "Link the usable offering, documentation and support route (offeringRef).",
@@ -399,16 +596,7 @@ export function blockers(candidate: Candidate, to: Stage): string[] {
       }
       break;
     case 4:
-      if (!c.platform) out.push("Name the adopting platform (platform).");
-      if (!c.steward) out.push("Name the steward (steward).");
-      if (!c.negotiationNotes) {
-        out.push("Record the negotiation notes (negotiationNotes).");
-      }
-      if (!c.collaborationAgreement) {
-        out.push(
-          "Record both parties' agreement to collaborate (collaborationAgreement).",
-        );
-      }
+      out.push(...collaborationBlockers(c));
       break;
     case 5:
       out.push(...adoptionBlockers(c));
@@ -457,19 +645,35 @@ export function advance(
   return moved;
 }
 
-/** Defer, decline, resume or adopt without discarding evidence or ownership. */
+/**
+ * Defer, decline, resume, adopt or retire without discarding evidence or
+ * ownership. Retiring ends an adoption: the platform stops offering the
+ * capability, and the record stays.
+ */
 export function decide(
   candidate: Candidate,
   outcome: Outcome,
   note: string,
   now: string = new Date().toISOString(),
 ): Candidate {
-  if (!["active", "deferred", "declined", "adopted"].includes(outcome)) {
+  if (!OUTCOMES.includes(outcome)) {
     throw new Error("Unknown harvesting outcome.");
   }
   if (!note.trim()) throw new Error("A decision needs a reason.");
-  if (candidate.outcome === "adopted") {
-    throw new Error("Keep the adoption agreement; record reuseNotes instead.");
+  if (candidate.outcome === "retired") {
+    throw new Error(
+      "A retired adoption stays as history; what follows it is a new call or candidate.",
+    );
+  }
+  if (candidate.outcome === "adopted" && outcome !== "retired") {
+    throw new Error(
+      "An adoption ends only with outcome=retired and a reason; until then record reuseNotes.",
+    );
+  }
+  if (outcome === "retired" && candidate.outcome !== "adopted") {
+    throw new Error(
+      "Only an adopted capability is retired; before adoption use deferred or declined.",
+    );
   }
   if (outcome === "adopted") {
     if (candidate.outcome !== "active" || candidate.stage < 5) {
@@ -506,26 +710,21 @@ export function flags(candidate: Candidate): string[] {
   const facts = candidate.facts;
   if (facts?.labels.includes(CORE_LABEL) && candidate.outcome !== "adopted") {
     out.push(
-      `Has the '${CORE_LABEL}' label but no explicit adoption is recorded.`,
+      candidate.outcome === "retired"
+        ? `Still has the '${CORE_LABEL}' label after the adoption was retired.`
+        : `Has the '${CORE_LABEL}' label but no explicit adoption is recorded.`,
     );
   }
-  if (candidate.stage === 6 && candidate.outcome !== "adopted") {
+  if (
+    candidate.stage === 6 && candidate.outcome !== "adopted" &&
+    candidate.outcome !== "retired"
+  ) {
     out.push(
       "Legacy stage 6: review the agreement before recording adoption with decide.",
     );
   }
-  if (facts) {
-    if (!facts.license) {
-      out.push("Readiness: review the missing licence before reuse.");
-    }
-    if (!facts.repositoryVerified) {
-      out.push("Readiness: the repository is not verified.");
-    }
-    if ((facts.scorePercentage ?? 0) < MIN_SCORE) {
-      out.push(
-        `Readiness: quality score is below the local guideline of ${MIN_SCORE}.`,
-      );
-    }
+  for (const concern of readiness(facts)) {
+    out.push(`Readiness: ${concern.text}`);
   }
   return out;
 }

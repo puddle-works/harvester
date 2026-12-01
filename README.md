@@ -21,8 +21,8 @@ activities, not a checklist prescribed by Skelton.
 | 1 | Candidate | `discoveryNotes`: source team, how it was found, follow-up owner/action. `flowEvidence`: a demonstrated improvement to flow or reduced effort. |
 | 2 | Value proposition | `valueStatement`: wider value, beneficiaries, incentives to share, stewardship costs and how to assess benefit. |
 | 3 | Showcase | A `showcase` record and `interest` from prospective consumers or platforms, with their feedback. A steward need not be agreed yet. |
-| 4 | Negotiate stewardship | Named `platform` and `steward`, `negotiationNotes`, and `collaborationAgreement` recording both parties' agreement to scope and care responsibilities during a trial. |
-| 5 | Collaboration and possible adoption | `collaborationNotes` covering trial feedback and the originating team's needs. Adoption additionally requires `adoptionAgreement` from both parties, agreed stewardship, `credit`, and `offeringRef` linking a usable offering, documentation and support. |
+| 4 | Negotiate stewardship | Named `platform` and `steward`, `negotiationNotes`, `inspectionNotes` saying what the platform inspected and found, `collaborationAgreement` recording the terms of a trial (scope and care responsibilities), and each party's own agreement to those terms (`agree to=collaboration`). |
+| 5 | Collaboration and possible adoption | `collaborationNotes` covering trial feedback and the originating team's needs. Adoption additionally requires a current inspection, `adoptionAgreement` terms with each party's own agreement (`agree to=adoption`), agreed stewardship, `credit` recording the value recognised and attributing it back to the original grouping, and `offeringRef` linking a usable offering, documentation and support. |
 | 6 | Re-commoned (local interpretation) | An explicit adoption decision has been recorded. Use `reuseNotes` to review voluntary uptake, feedback and outcomes, including no uptake. |
 
 The diagram does not define node 6. This implementation uses it to record an
@@ -31,12 +31,31 @@ agreed adoption and shared offering; it does not claim that Skelton defined
 not to erasing an adopted capability's agreement, attribution and history.
 
 These are evidence records, not electronic signatures. Harvester checks that
-the records exist; a person must verify their content and both parties' consent.
+the records exist; a person must verify their content.
+
+## Shaking hands
+
+Skelton describes adoption as a handshake between the platform and the original
+grouping. Harvester records it in two steps. First record the terms with
+`collaborationAgreement` (for the trial) or `adoptionAgreement` (for adoption).
+Then each side records its own agreement with `agree`:
+
+```sh
+swamp model method run harvester agree --input extension=@acme/tool --input to=collaboration --input party=platform --input by="Developer platform team"
+swamp model method run harvester agree --input extension=@acme/tool --input to=collaboration --input party=source --input by="Payments team"
+```
+
+`party=source` is the original grouping. One side cannot agree for the other,
+and text in the terms that mentions agreement does not count. Changing the terms
+clears both sides' agreement to the old terms, so they agree again. Adoption is
+agreed separately, at stage 5, after the trial. Once a capability is adopted,
+the agreed terms and `credit` are kept as agreed and cannot be rewritten;
+`reuseNotes` stays open.
 
 ## Decisions and optional use
 
-Stage describes the activity; `outcome` is `active`, `deferred`, `declined` or
-`adopted`. Use `decide` with a reason to defer or decline at any pre-adoption
+Stage describes the activity; `outcome` is `active`, `deferred`, `declined`,
+`adopted` or `retired`. Use `decide` with a reason to defer or decline at any pre-adoption
 stage. These are legitimate outcomes, not missing evidence. The current owner
 retains care. Resume with `outcome=active` and a reason; earlier evidence and the
 decision history remain available.
@@ -45,6 +64,13 @@ Use `decide` with `outcome=adopted` at stage 5 once the agreement and offering
 evidence are present. It records stage 6. Neither `record decision=...` nor a
 registry label constitutes an adoption decision. `advance` handles activities
 0–5 only; it cannot adopt or reset stage 6.
+
+Skelton expects technology "to disappear in a short space of time" (58:43).
+When the platform stops offering an adopted capability, use `decide` with
+`outcome=retired` and a reason. Only an adopted capability can be retired;
+before adoption use `deferred` or `declined`. A retired record keeps its stage,
+agreement, attribution and history, takes no new agreements, and cannot be
+reopened: what follows it is a new call or candidate. `reuseNotes` stays open.
 
 Platform adoption does not mandate consumer uptake. Record consumer experience
 separately in `reuseNotes`; a download count does not establish voluntary use or
@@ -63,9 +89,19 @@ necessarily organization-wide.
 
 Licence, repository verification and a quality score of 80 are retained as local
 readiness guidance, separate from Skelton's stages. Missing checks are reported
-for human review, not used as proof of value or automatic harvesting blockers.
-Review legal and operational readiness before a trial or adoption. Pull readings
-remain supporting context; growth is never required to move on.
+for human review, not used as proof of value. Pull readings remain supporting
+context; growth is never required to move on.
+
+## Inspection
+
+Skelton: "the platform inspects it, we shake hands over it" (54:22). Before a
+trial (leaving stage 4) and again before adoption, record what the platform
+inspected and found with `inspectionNotes`. Harvester stores the note, its date,
+and which readiness concerns (licence, repository, score) the latest registry
+reading showed at that moment. A concern the inspection saw stays advice: a
+person has judged it. A concern that appears after the inspection blocks the
+next step until someone inspects again. A new `inspectionNotes` replaces the
+last one.
 
 ## Use
 
@@ -76,9 +112,12 @@ username, so its own collective is used.
 
 Harvester reads the registry by running `swamp auth whoami` and
 `swamp extension info` as subprocesses, so `swamp` must be on your `PATH`.
-`report` also runs `swamp extension search --collective <own-collective>`:
-one listing per collective, with pages of 100 when needed, not an info request
-per untracked extension. Those are the only commands it runs. Tracked extension
+`report` and `assessSupply` also run `swamp extension search --collective
+<own-collective>`: one listing per collective, with pages of 100 when needed.
+`assessSupply` then runs `swamp extension info` once per listed extension and
+reads review files from GitHub over HTTPS. For an Amp-hosted repository it runs
+`git clone`, `git ls-tree` and `git cat-file` (below). Those are the only
+commands it runs. Tracked extension
 names must match `@collective/name` before they are passed to one.
 
 Pull the extension and create its model once:
@@ -153,6 +192,60 @@ DENO=$(swamp doctor extensions --json | jq -r '.denoPath')
 
 The server listens on port 8000 by default; set `PORT` to change it.
 
+## Supply-side assessment
+
+`assessSupply` checks every extension in your own collectives for things that
+may stop another team adopting it. It uses only facts that already exist:
+
+- the registry entry: licence, linked and verified repository, quality score,
+  labels, last update (180 days or more counts as stale), deprecation and yanks;
+- the repository's `swamp-extension-review/*.json` rubrics: whether the
+  published version was reviewed, and any verdict other than `pass` or `na` in
+  its latest review (such as `issue`, `fail`, or an unfinished `pending`). A review file that isn't a valid
+  rubric (not JSON, no version, too large, or a folder or link named `.json`)
+  is a barrier of its own, naming the file.
+
+```sh
+swamp model method run harvester assessSupply
+```
+
+It writes the `supply` resource (barriers per extension) and a markdown file
+(`supplyReport`, instance `supply-md`). For each extension with barriers it drafts
+the inputs of `@puddleworks/capture-log-request` (title, description,
+currentProcess, candidateExtensions and sourceRef). The sourceRef is
+`harvester-supply:<extension>@<version>`, so logging the same draft twice gives
+one request, and a new version gets a new one. **It logs nothing**: review the
+drafts and log the ones you want in Capture yourself. It tracks nothing,
+changes no extension and contacts no one.
+
+Review rubrics are read from where the registry says the repository is:
+
+- **GitHub** (`https://github.com/owner/repo`): one contents listing per
+  repository from `api.github.com` (plus one more request when the folder is
+  missing, to tell a missing folder from a private repository), then each JSON
+  file, only from `raw.githubusercontent.com`. No credentials are sent. A
+  private repository reads as "could not be read publicly", which is what
+  another team would find.
+- **Amp-hosted** (`https://ampcode.com/@namespace/name`): a shallow clone
+  without a checkout or file contents, with your own git credentials, into a
+  temporary directory that is removed afterwards. Only the review files'
+  contents are then fetched. If the clone fails, the barrier says the
+  repository is Amp-hosted and couldn't be read.
+- **Anywhere else**: not tried. The barrier names the host and says Harvester
+  can only read GitHub and Amp-hosted repositories.
+
+Each network read times out after 15 seconds and each git command after 60.
+Review files over 1 MB are not read, and at most 20 are read per repository.
+Text taken from review files and the registry is reduced to one line before it
+goes into a draft, so it can't add sections to the markdown you copy from.
+
+Unauthenticated GitHub allows 60 requests an hour, about two assessments of a
+25-extension collective (fewer if many repositories have no review folder). If
+GitHub refuses a read (rate limit or outage) or a read times out, that
+extension's review is marked "not checked this run" in the report and adds no
+barrier: run again later. MARSH records are not read (see
+ADR 0002).
+
 ## Reaching an owner
 
 Open an issue on the extension's repository, or post in the Lab. Do not collect
@@ -164,7 +257,7 @@ This remains a tracker for nominated extensions in your own collectives, not a
 registry-wide harvesting programme. Calls need no extension, and the report
 lists open calls nobody has answered yet. A call cannot be edited or reopened:
 close it with a reason and post a new one. A recorded adoption cannot be
-withdrawn. Leads in other collectives are not tracked; record them in a call or
+withdrawn, only retired with a reason. Leads in other collectives are not tracked; record them in a call or
 in the Lab.
 `discoveryNotes` connects nominations to conferences, communities and outreach;
 Harvester does not conduct those activities or automatically enrol search results.
@@ -179,9 +272,19 @@ readings and cannot be backfilled. Every swamp command needs an account.
 New evidence fields default to empty on read; existing evidence, readings and
 history are preserved. Old free-text decisions and core labels are not converted
 into adoption. Old stage-6 records show "Review adoption": review and record the
-agreement and offering evidence, then use `decide outcome=adopted`. Historical
+inspection, agreement and offering evidence, then use `decide outcome=adopted`.
+Records from before inspections and the two-step handshake have neither, so a
+trial or adoption in progress needs `inspectionNotes` and each party's `agree`
+before it can move on. Existing agreement text is kept as the terms; it is not
+read as either party's agreement. Historical
 cycle numbers remain stored, but stage 6 no longer increments them or resets
 evidence. No previously erased cycle evidence can be reconstructed by this change.
+
+## Decisions
+
+Significant design decisions are recorded as ADRs in the repository's
+[`docs/adr/`](https://github.com/puddle-works/harvester/tree/main/docs/adr)
+folder. They are not part of the published extension.
 
 [slides]: https://speakerdeck.com/matthewskelton/platform-engineering-done-well-innovation-efficiency-market-advantage-matthew-skelton-producttank-auckland
 [talk]: https://www.youtube.com/watch?v=BFCe-198Iig

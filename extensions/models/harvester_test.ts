@@ -5,7 +5,12 @@
  */
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { createModelTestContext } from "jsr:@swamp-club/swamp-testing@0.20261030.68";
-import { model, type RegistryPort } from "./harvester.ts";
+import {
+  githubReviews,
+  model,
+  type RegistryPort,
+  type SupplySource,
+} from "./harvester.ts";
 import {
   addReading,
   type Candidate,
@@ -188,6 +193,38 @@ Deno.test("record stores evidence on a tracked extension", async () => {
   assertEquals(w.data.candidates["@acme/tool"].steward, "platform-team");
 });
 
+Deno.test("record stores the platform's inspection with the concerns it saw", async () => {
+  const tool = addReading(
+    newCandidate("@acme/tool"),
+    { ...facts, license: null },
+  );
+  const { context, getWrittenResources } = createModelTestContext({
+    storedResources: { candidates: { candidates: { "@acme/tool": tool } } },
+  });
+  // Parse as swamp does, so an argument missing from the schema is dropped.
+  const args = model.methods.record.arguments.parse({
+    extension: "@acme/tool",
+    inspectionNotes: "No licence yet; asked for MIT",
+  });
+  await model.methods.record.execute(args, context);
+  const stored = getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  };
+  // A later method must load the inspection back, not drop it.
+  const next = createModelTestContext({
+    storedResources: { candidates: stored },
+  });
+  await model.methods.record.execute(
+    { extension: "@acme/tool", steward: "platform-team" },
+    next.context,
+  );
+  const saved = (next.getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  }).candidates["@acme/tool"];
+  assertEquals(saved.inspection?.notes, "No licence yet; asked for MIT");
+  assertEquals(saved.inspection?.seen, ["licence"]);
+});
+
 Deno.test("record refuses an untracked extension", async () => {
   const { context } = createModelTestContext();
   await assertRejects(
@@ -267,6 +304,48 @@ Deno.test("decide persists a decline and prevents advancement until resumed", as
   );
 });
 
+Deno.test("decide accepts retired, and a retired record keeps its history", async () => {
+  const adopted = {
+    ...newCandidate("@acme/tool"),
+    stage: 6,
+    outcome: "adopted",
+    decisions: [{
+      outcome: "adopted",
+      note: "Both agreed",
+      at: "2026-11-13T09:00:00.000Z",
+    }],
+    credit: "Payments team",
+  };
+  const { context, getWrittenResources } = createModelTestContext({
+    storedResources: { candidates: { candidates: { "@acme/tool": adopted } } },
+  });
+  await model.methods.decide.execute(
+    model.methods.decide.arguments.parse({
+      extension: "@acme/tool",
+      outcome: "retired",
+      note: "Platform stopped offering it",
+    }),
+    context,
+  );
+  const saved = getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  };
+  // A later method must load the retired outcome back.
+  const next = createModelTestContext({
+    storedResources: { candidates: saved },
+  });
+  await model.methods.record.execute(
+    { extension: "@acme/tool", reuseNotes: "Two teams moved off it" },
+    next.context,
+  );
+  const c = (next.getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  }).candidates["@acme/tool"];
+  assertEquals(c.outcome, "retired");
+  assertEquals(c.decisions.map((d) => d.outcome), ["adopted", "retired"]);
+  assertEquals(c.credit, "Payments team");
+});
+
 Deno.test("old stage 6 data retains its evidence without inferring adoption", async () => {
   const legacy = {
     extension: "@acme/tool",
@@ -311,6 +390,7 @@ Deno.test("old stage 6 data retains its evidence without inferring adoption", as
   const c = saved.candidates["@acme/tool"];
   assertEquals(c.outcome, "active");
   assertEquals(c.decisions, []);
+  assertEquals(c.inspection, null);
   for (const key of Object.keys(legacy) as (keyof typeof legacy)[]) {
     assertEquals(c[key], legacy[key]);
   }
@@ -321,6 +401,11 @@ Deno.test("old stage 6 data retains its evidence without inferring adoption", as
           "@acme/tool": {
             ...c,
             platform: "developer platform",
+            inspection: {
+              notes: "Code, docs and licence reviewed",
+              at: "2026-11-10T09:00:00.000Z",
+              seen: [],
+            },
             collaborationAgreement: "Both teams agreed to trial",
             collaborationNotes: "Trial worked",
             adoptionAgreement: "Both teams approved support responsibilities",
@@ -330,14 +415,40 @@ Deno.test("old stage 6 data retains its evidence without inferring adoption", as
       },
     },
   });
+  // Agreement text from an old record is not either party's agreement.
+  await assertRejects(
+    () =>
+      model.methods.decide.execute({
+        extension: "@acme/tool",
+        outcome: "adopted",
+        note: "Agreement reviewed",
+      }, second.context),
+    Error,
+    "agree to=collaboration party=platform",
+  );
+  for (const to of ["collaboration", "adoption"] as const) {
+    for (const party of ["platform", "source"] as const) {
+      // Parse as swamp does, so an argument missing from the schema fails.
+      await model.methods.agree.execute(
+        model.methods.agree.arguments.parse({
+          extension: "@acme/tool",
+          to,
+          party,
+          by: `${party} lead`,
+        }),
+        second.context,
+      );
+    }
+  }
   await model.methods.decide.execute({
     extension: "@acme/tool",
     outcome: "adopted",
     note: "Agreement reviewed",
   }, second.context);
-  const adopted = (second.getWrittenResources()[0].data as unknown as {
+  const adopted = (second.getWrittenResources().at(-1)!.data as unknown as {
     candidates: Record<string, Candidate>;
   }).candidates["@acme/tool"];
+  assertEquals(adopted.consents.adoption.source?.by, "source lead");
   assertEquals(adopted.outcome, "adopted");
   assertEquals(adopted.stageEnteredAt, legacy.stageEnteredAt);
   assertEquals(adopted.credit, legacy.credit);
@@ -516,4 +627,231 @@ Deno.test("the README pulls the extension before creating the model", async () =
   const pull = readme.indexOf("swamp extension pull @puddleworks/harvester");
   assert(pull !== -1, "README never pulls the extension");
   assert(pull < readme.indexOf("swamp model create"));
+});
+
+Deno.test("assessSupply assesses only your own collectives and logs nothing to Capture", async () => {
+  const asked: string[] = [];
+  const supply: SupplySource = {
+    info: (name) => {
+      asked.push(name);
+      if (name === "@acme/broken") return Promise.reject(new Error("gone"));
+      return Promise.resolve({
+        name,
+        latestVersion: "1.0.0",
+        labels: name === "@acme/tool" ? ["x"] : [],
+        license: "MIT",
+        repository: `https://github.com/acme/${name.slice(6)}`,
+        repositoryVerified: true,
+        score: { percentage: 100 },
+        pullCount: 3,
+        updatedAt: "2026-11-20T00:00:00Z",
+      });
+    },
+    reviews: (repo) =>
+      Promise.resolve(
+        repo.endsWith("/tool")
+          ? [{
+            name: "r.json",
+            text: JSON.stringify({
+              version: "1.0.0",
+              reviewedAt: "2026-11-20",
+              dimensions: [],
+            }),
+          }]
+          : [],
+      ),
+  };
+  const reg: RegistryPort = {
+    ...registry(),
+    list: () =>
+      Promise.resolve([
+        "@acme/tool",
+        "@acme/bare",
+        "@acme/broken",
+        "@acme-extra/lookalike",
+      ]),
+  };
+  const { context, getWrittenResources, getWrittenFiles } =
+    createModelTestContext();
+  await model.methods.assessSupply.execute(
+    { _registry: reg, _supply: supply },
+    context,
+  );
+  assertEquals(asked.sort(), ["@acme/bare", "@acme/broken", "@acme/tool"]);
+  const written = getWrittenResources();
+  assertEquals(written.map((w) => w.specName), ["supply"]);
+  // swamp refuses two outputs with one instance name in a run.
+  const names = [...written, ...getWrittenFiles()].map((w) => w.name);
+  assertEquals(new Set(names).size, names.length, names.join(", "));
+  const data = written[0].data as unknown as {
+    assessments: {
+      extension: string;
+      barriers: { key: string }[];
+      draft: unknown;
+    }[];
+    unreadable: string[];
+  };
+  const by = Object.fromEntries(data.assessments.map((a) => [a.extension, a]));
+  assertEquals(by["@acme/tool"].barriers, []);
+  assertEquals(by["@acme/tool"].draft, null);
+  assertEquals(by["@acme/bare"].barriers.map((b) => b.key), [
+    "labels",
+    "review-missing",
+  ]);
+  assertEquals(data.unreadable, ["@acme/broken"]);
+  const md = getWrittenFiles().find((f) => f.specName === "supplyReport");
+  assert(md?.text?.includes("sourceRef: harvester-supply:@acme/bare@1.0.0"));
+  assert(md?.text?.includes("@acme/broken could not be read"));
+  assert(!md?.text?.includes("@acme-extra"));
+});
+
+Deno.test("a failed review read is not checked this run, never a barrier", async () => {
+  const supply: SupplySource = {
+    info: (name) =>
+      Promise.resolve({
+        name,
+        latestVersion: "1.0.0",
+        labels: ["x"],
+        license: "MIT",
+        repository: "https://github.com/acme/tool",
+        repositoryVerified: true,
+        score: { percentage: 100 },
+        pullCount: 3,
+        updatedAt: "2026-11-20T00:00:00Z",
+      }),
+    reviews: () => Promise.reject(new Error("GitHub rate limit (403)")),
+  };
+  const reg: RegistryPort = {
+    ...registry(),
+    list: () => Promise.resolve(["@acme/tool"]),
+  };
+  const { context, getWrittenResources, getWrittenFiles } =
+    createModelTestContext();
+  await model.methods.assessSupply.execute(
+    { _registry: reg, _supply: supply },
+    context,
+  );
+  const data = getWrittenResources()[0].data as unknown as {
+    assessments: { barriers: unknown[]; draft: unknown }[];
+    unchecked: string[];
+  };
+  assertEquals(data.assessments[0].barriers, []);
+  assertEquals(data.assessments[0].draft, null);
+  assertEquals(data.unchecked, ["@acme/tool"]);
+  assert(
+    getWrittenFiles()[0].text?.includes(
+      "@acme/tool: review rubric not checked this run (GitHub rate limit (403))",
+    ),
+  );
+});
+
+/** A fetch stub answering by URL, recording each call and whether it had a timeout. */
+function stubFetch(routes: Record<string, () => Response>) {
+  const calls: { url: string; signal: boolean }[] = [];
+  const get = (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, signal: init?.signal instanceof AbortSignal });
+    const route = routes[url];
+    return Promise.resolve(route ? route() : new Response("", { status: 404 }));
+  };
+  return { get: get as typeof fetch, calls };
+}
+
+const API = "https://api.github.com/repos/acme/tool";
+const RAW =
+  "https://raw.githubusercontent.com/acme/tool/main/swamp-extension-review";
+const listing = (files: { name: string; download_url: string }[]) => () =>
+  Response.json(files);
+
+Deno.test("GitHub reads time out, and an outage or rate limit is never a barrier", async () => {
+  const outage = stubFetch({
+    [`${API}`]: () => new Response("", { status: 503 }),
+  });
+  await assertRejects(
+    () => githubReviews("acme", "tool", outage.get),
+    Error,
+    "503",
+  );
+  assert(outage.calls.every((c) => c.signal));
+
+  const limited = stubFetch({
+    [`${API}/contents/swamp-extension-review`]: listing([
+      { name: "a.json", download_url: `${RAW}/a.json` },
+    ]),
+    [`${RAW}/a.json`]: () => new Response("", { status: 429 }),
+  });
+  await assertRejects(
+    () => githubReviews("acme", "tool", limited.get),
+    Error,
+    "429",
+  );
+});
+
+Deno.test("GitHub review files come only from raw.githubusercontent.com and are size-capped", async () => {
+  const big = "x".repeat(1_100_000);
+  const s = stubFetch({
+    [`${API}/contents/swamp-extension-review`]: listing([
+      { name: "a.json", download_url: `${RAW}/a.json` },
+      { name: "big.json", download_url: `${RAW}/big.json` },
+    ]),
+    [`${RAW}/a.json`]: () => new Response('{"version":"1"}'),
+    [`${RAW}/big.json`]: () => new Response(big),
+  });
+  assertEquals(await githubReviews("acme", "tool", s.get), [
+    { name: "a.json", text: '{"version":"1"}' },
+    { name: "big.json", text: null },
+  ]);
+  // A file elsewhere is never fetched, and is reported as not a valid rubric.
+  const elsewhere = stubFetch({
+    [`${API}/contents/swamp-extension-review`]: listing([
+      { name: "a.json", download_url: "http://169.254.169.254/a.json" },
+    ]),
+  });
+  assertEquals(await githubReviews("acme", "tool", elsewhere.get), [
+    { name: "a.json", text: null },
+  ]);
+  assert(!elsewhere.calls.some((c) => c.url.startsWith("http://169")));
+  // swamp-extension-review is a file, not a folder.
+  const file = stubFetch({
+    [`${API}/contents/swamp-extension-review`]: () =>
+      Response.json({ name: "swamp-extension-review", type: "file" }),
+  });
+  assertEquals(await githubReviews("acme", "tool", file.get), [
+    { name: "swamp-extension-review", text: null },
+  ]);
+});
+
+Deno.test("assessSupply reports a broken review file as a barrier", async () => {
+  const supply: SupplySource = {
+    info: (name) =>
+      Promise.resolve({
+        name,
+        latestVersion: "1.0.0",
+        labels: ["x"],
+        license: "MIT",
+        repository: "https://github.com/acme/tool",
+        repositoryVerified: true,
+        score: { percentage: 100 },
+        pullCount: 3,
+        updatedAt: "2026-11-20T00:00:00Z",
+      }),
+    reviews: () => Promise.resolve([{ name: "r.json", text: "{oops" }]),
+  };
+  const reg: RegistryPort = {
+    ...registry(),
+    list: () => Promise.resolve(["@acme/tool"]),
+  };
+  const { context, getWrittenResources } = createModelTestContext();
+  await model.methods.assessSupply.execute(
+    { _registry: reg, _supply: supply },
+    context,
+  );
+  const data = getWrittenResources()[0].data as unknown as {
+    assessments: { barriers: { key: string }[] }[];
+    unchecked: string[];
+  };
+  assertEquals(data.unchecked, []);
+  assertEquals(data.assessments[0].barriers.map((b) => b.key), [
+    "review-unreadable",
+  ]);
 });
