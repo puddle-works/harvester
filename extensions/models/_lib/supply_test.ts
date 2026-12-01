@@ -378,3 +378,17 @@ Deno.test("a GitHub URL that names no repository says so", () => {
   const text = assess(facts, null, NOW).barriers[0].text;
   assert(text.includes("not a valid repository URL"), text);
 });
+
+Deno.test("an unfinished or unexpected verdict is an open finding, not a pass", () => {
+  const a = assess(clean, [
+    review("2026.11.20.1", "2026-11-20T11:00:00Z", {
+      "api-contracts": "pending",
+      "data-access": "failed",
+      "crud-completeness": "na",
+    }),
+  ], NOW);
+  assertEquals(a.barriers.map((b) => b.key), ["review-issues"]);
+  assert(a.barriers[0].text.includes("api-contracts (pending)"));
+  assert(a.barriers[0].text.includes("data-access (failed)"));
+  assert(!a.barriers[0].text.includes("crud-completeness"));
+});

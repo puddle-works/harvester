@@ -330,7 +330,8 @@ function reviewResult(
     };
   }
   const issues = current.dimensions.filter((d) =>
-    d.verdict === "issue" || d.verdict === "fail"
+    // Anything but pass or na is open, including an unfinished "pending".
+    d.verdict !== "pass" && d.verdict !== "na"
   );
   return {
     review: {

@@ -26,8 +26,8 @@ Mark's Mac.
   tracks, changes or contacts anything.
 - A barrier is a missing licence, a missing or unverified repository, a score
   below 80, no labels, no registry update for 180 days, deprecation, a yank, no
-  readable review, no review of the published version, or `issue`/`fail`
-  verdicts in the latest review of the published version.
+  readable review, no review of the published version, or any verdict other
+  than `pass` or `na` in the latest review of the published version.
 - Only the latest review of the published version counts. A review of another
   version does not cover it, even if newer.
 - Each extension with barriers gets one draft in the exact input shape of

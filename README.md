@@ -200,8 +200,8 @@ may stop another team adopting it. It uses only facts that already exist:
 - the registry entry: licence, linked and verified repository, quality score,
   labels, last update (180 days or more counts as stale), deprecation and yanks;
 - the repository's `swamp-extension-review/*.json` rubrics: whether the
-  published version was reviewed, and any `issue` or `fail` verdicts in its
-  latest review. `na` is not a barrier. A review file that isn't a valid
+  published version was reviewed, and any verdict other than `pass` or `na` in
+  its latest review (such as `issue`, `fail`, or an unfinished `pending`). A review file that isn't a valid
   rubric (not JSON, no version, too large, or a folder or link named `.json`)
   is a barrier of its own, naming the file.
 
