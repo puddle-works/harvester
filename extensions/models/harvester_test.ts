@@ -15,6 +15,7 @@ import {
   addReading,
   type Candidate,
   newCandidate,
+  openCall,
   type RegistryFacts,
 } from "./_lib/harvest.ts";
 
@@ -41,28 +42,222 @@ Deno.test("the model type is @puddleworks/harvester", () => {
   assertEquals(model.type, "@puddleworks/harvester");
 });
 
-Deno.test("track stores a candidate for an extension in your collective", async () => {
+Deno.test("track stores a candidate with the team that built it and the team adopting it", async () => {
   const { context, getWrittenResources } = createModelTestContext();
   await model.methods.track.execute(
-    { extension: "@acme/tool", stage: 1, _registry: registry() },
+    model.methods.track.arguments.parse({
+      extension: "@acme/tool",
+      sourceTeam: "Payments",
+      adoptingTeam: "Developer platform",
+      _registry: registry(),
+    }),
     context,
   );
-  const w = getWrittenResources()[0] as unknown as Written;
-  assert("@acme/tool" in w.data.candidates);
+  const c = (getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  }).candidates["@acme/tool"];
+  assertEquals([c.sourceTeam, c.adoptingTeam], [
+    "Payments",
+    "Developer platform",
+  ]);
 });
 
-Deno.test("track refuses an extension outside your collectives", async () => {
+Deno.test("track takes another team's extension, reading the registry only", async () => {
+  const asked: string[] = [];
+  const reg: RegistryPort = {
+    ...registry(),
+    whoami: () => Promise.reject(new Error("whoami must not be needed")),
+    info: (name) => {
+      asked.push(name);
+      return Promise.resolve(facts);
+    },
+  };
+  const { context, getWrittenResources, getWrittenFiles } =
+    createModelTestContext();
+  await model.methods.track.execute(
+    {
+      extension: "@other/tool",
+      stage: 1,
+      sourceTeam: "Team A",
+      adoptingTeam: "Team B",
+      _registry: reg,
+    },
+    context,
+  );
+  assertEquals(asked, ["@other/tool"]);
+  assertEquals(getWrittenResources().map((w) => w.specName), ["candidates"]);
+  assertEquals(getWrittenFiles(), []);
+  assert(
+    "@other/tool" in
+      (getWrittenResources()[0] as unknown as Written).data.candidates,
+  );
+});
+
+Deno.test("track refuses an extension the registry doesn't have", async () => {
+  const reg: RegistryPort = {
+    ...registry(),
+    info: () => Promise.reject(new Error("Extension not found")),
+  };
   const { context, getWrittenResources } = createModelTestContext();
   await assertRejects(
     () =>
       model.methods.track.execute(
-        { extension: "@other/tool", stage: 1, _registry: registry() },
+        {
+          extension: "@other/typo",
+          stage: 1,
+          sourceTeam: "A",
+          adoptingTeam: "B",
+          _registry: reg,
+        },
         context,
       ),
     Error,
-    "@other",
+    "not in the registry",
   );
   assertEquals(getWrittenResources().length, 0);
+});
+
+Deno.test("track refuses when one team is on both sides: this isn't a harvest", async () => {
+  const { context, getWrittenResources } = createModelTestContext();
+  await assertRejects(
+    () =>
+      model.methods.track.execute(
+        {
+          extension: "@acme/tool",
+          stage: 1,
+          sourceTeam: " payments ",
+          adoptingTeam: "Payments",
+          _registry: registry(),
+        },
+        context,
+      ),
+    Error,
+    "this isn't a harvest",
+  );
+  assertEquals(getWrittenResources().length, 0);
+});
+
+Deno.test("track needs the adopting team or the call it answers", async () => {
+  const call = openCall(
+    {},
+    "fast-onboarding",
+    "Onboard in a day",
+    "Developer platform",
+  );
+  const stored = () =>
+    createModelTestContext({
+      storedResources: {
+        candidates: { candidates: {}, calls: { [call.id]: call } },
+      },
+    });
+  const none = stored();
+  await assertRejects(
+    () =>
+      model.methods.track.execute(
+        {
+          extension: "@acme/tool",
+          stage: 0,
+          sourceTeam: "Payments",
+          _registry: registry(),
+        },
+        none.context,
+      ),
+    Error,
+    "adoptingTeam",
+  );
+  const viaCall = stored();
+  await model.methods.track.execute(
+    {
+      extension: "@acme/tool",
+      stage: 0,
+      sourceTeam: "Payments",
+      call: "fast-onboarding",
+      _registry: registry(),
+    },
+    viaCall.context,
+  );
+  const c = (viaCall.getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  }).candidates["@acme/tool"];
+  assertEquals([c.adoptingTeam, c.callId], [
+    "Developer platform",
+    "fast-onboarding",
+  ]);
+  const same = stored();
+  await assertRejects(
+    () =>
+      model.methods.track.execute(
+        {
+          extension: "@acme/tool",
+          stage: 0,
+          sourceTeam: "developer platform",
+          call: "fast-onboarding",
+          _registry: registry(),
+        },
+        same.context,
+      ),
+    Error,
+    "this isn't a harvest",
+  );
+});
+
+Deno.test("track names a missing call, and refuses an adopting team that isn't the call's platform", async () => {
+  const call = openCall(
+    {},
+    "fast-onboarding",
+    "Onboard in a day",
+    "Developer platform",
+  );
+  const stored = () =>
+    createModelTestContext({
+      storedResources: {
+        candidates: { candidates: {}, calls: { [call.id]: call } },
+      },
+    });
+  await assertRejects(
+    () =>
+      model.methods.track.execute(
+        {
+          extension: "@acme/tool",
+          stage: 0,
+          sourceTeam: "Payments",
+          call: "nope",
+          _registry: registry(),
+        },
+        stored().context,
+      ),
+    Error,
+    "No call 'nope'",
+  );
+  await assertRejects(
+    () =>
+      model.methods.track.execute(
+        {
+          extension: "@acme/tool",
+          stage: 0,
+          sourceTeam: "Payments",
+          adoptingTeam: "Search",
+          call: "fast-onboarding",
+          _registry: registry(),
+        },
+        stored().context,
+      ),
+    Error,
+    "Developer platform",
+  );
+  const same = stored();
+  await model.methods.track.execute(
+    {
+      extension: "@acme/tool",
+      stage: 0,
+      sourceTeam: "Payments",
+      adoptingTeam: " developer PLATFORM ",
+      call: "fast-onboarding",
+      _registry: registry(),
+    },
+    same.context,
+  );
+  assertEquals(same.getWrittenResources().length, 1);
 });
 
 Deno.test("track refuses a duplicate", async () => {
@@ -74,7 +269,13 @@ Deno.test("track refuses a duplicate", async () => {
   await assertRejects(
     () =>
       model.methods.track.execute(
-        { extension: "@acme/tool", stage: 1, _registry: registry() },
+        {
+          extension: "@acme/tool",
+          stage: 1,
+          sourceTeam: "A",
+          adoptingTeam: "B",
+          _registry: registry(),
+        },
         context,
       ),
     Error,
@@ -576,6 +777,41 @@ Deno.test("report includes all own collectives without tracking registry entries
   assert(html.includes("<strong>5</strong>extensions"));
   assertEquals(getWrittenResources(), []);
   assertEquals(original["@acme/tool"].stage, 1);
+});
+
+Deno.test("report shows another team's tracked extension with its teams, but not an old record from a collective you left", async () => {
+  const harvest = {
+    ...newCandidate("@other/tool"),
+    sourceTeam: "Payments",
+    adoptingTeam: "Developer platform",
+  };
+  const { context, getWrittenFiles } = createModelTestContext({
+    storedResources: {
+      candidates: {
+        candidates: {
+          "@other/tool": harvest,
+          "@left/private": newCandidate("@left/private"),
+          "@acme/tool": newCandidate("@acme/tool"),
+        },
+      },
+    },
+  });
+  await model.methods.report.execute({ _registry: registry() }, context);
+  for (const file of getWrittenFiles()) {
+    assert(file.text?.includes("@other/tool"));
+    assert(file.text?.includes("Source team: Payments"));
+    assert(file.text?.includes("Adopting team: Developer platform"));
+    assert(file.text?.includes("Teams not named"));
+    assert(!file.text?.includes("@left/private"));
+    assert(!file.text?.includes("@other/tool, untracked"));
+  }
+  for (const file of getWrittenFiles()) {
+    assert(
+      file.text?.includes("Untracked listing from your own collectives: @acme"),
+    );
+    assert(!file.text?.includes("Own collectives only"));
+  }
+  assert(getWrittenFiles()[0].text?.includes("Not yet tracked (1)"));
 });
 
 Deno.test("report distinguishes failed inventory from empty membership and fails closed on identity errors", async () => {

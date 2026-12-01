@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/harvester",
+  "version": "2026.12.01.2",
+  "reviewedAt": "2026-12-01T16:49:25Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Reviewed at content hash e417a406 (after one fix round). track no longer reads the account. It makes one swamp extension info read, and only after the name passes the @collective/name check and the team and call checks (probed: invalid input makes 0 registry calls). Team names are free text; nothing secret is read, stored or logged."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "track logs one info line. A failed registry read is wrapped as '...is not in the registry, or the registry could not be read: <cause>' (live run: 'Extension ... not found in the registry')."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Reviewed at content hash e417a406 (after one fix round). Found and fixed: a missing call without adoptingTeam got 'Name the team adopting it', and a call plus a different adoptingTeam was accepted silently. Now a missing call gives \"No call '...'\" and an adopting team other than the call's platform is refused (trimmed, case-insensitive). Blank or same-team pairs, closed calls and registry misses are refused too (all probed)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Reviewed at content hash e417a406 (after one fix round). make test: 110 passed. New tests cover both teams, another collective's extension without whoami, a registry miss, same-team refusal, the adopting-team-or-call requirement, a missing call, a call-platform mismatch and a case-insensitive match, report scoping of new and old records, and the new header. An in-memory probe and real swamp runs of track and report agreed."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Tracking an already-tracked extension is refused before any registry read, and every refusal writes nothing. report still overwrites weekly and weekly-html."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "track requires sourceTeam, plus adoptingTeam or call; given both, they must match. This is a deliberate break, recorded in ADR 0003. A missing sourceTeam is refused by zod naming the field. The upgrade entry describes the change."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "No new subprocesses, files or connections beyond one extension info per track."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Reviewed at content hash e417a406 (after one fix round). Found and fixed: README 'Where Harvester fits' misnamed stages 2 and 3 and said stage 6 leads back to 0. It now uses the code's stage names, keeping Mark's mapping (Assess=2, Distribute=3), and says an adopted record stays at 6 while new needs become a new call at 0. ADR 0003 matches. The dry run shows only deno-command, covered by ACCEPTED_WARNINGS."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "sourceTeam and adoptingTeam are nullable with default null, so 2026.11.13.1 records load and render 'Teams not named.'. The HTML escapes team names. In markdown a multi-line team name is kept verbatim, like platform and steward."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Unchanged: candidates infinite/200; supply, supplyReport, report and reportHtml infinite/52."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Teams are set once at track. Older records cannot gain teams, which the README and ADR 0003 state. untrack and refresh work for extensions in any collective."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Reviewed at content hash e417a406 (after one fix round). The duplicate, name, call, call-platform and team checks all run before the registry read, and a failed read refuses track (probed: 0 info calls on every invalid input). report still needs a verified identity."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Unchanged: candidates, supply, supply-md, weekly and weekly-html, all distinct."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Reviewed at content hash e417a406 (after one fix round). Found and fixed: the report header said 'Own collectives only' while showing other collectives' tracked records; it now says 'Untracked listing from your own collectives: ...; tracked records with named teams are shown from any collective' (tested and probed). The report only shows records the runner stored; old records from collectives the runner has left stay hidden. No workflow change and no data.latest; contracts-check and guardrails-check pass."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml and model.version are 2026.12.01.2, and the dry run accepts it although 2026.12.01.1 was never published. The upgrade chain ends in a pass-through 2026.12.01.2 entry; records written by 2026.11.13.1 pass through both entries unchanged and load with no teams."
+    }
+  ]
+}

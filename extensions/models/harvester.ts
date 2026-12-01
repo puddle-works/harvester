@@ -3,9 +3,11 @@
  * Matthew Skelton's harvesting diagram (Team Topologies, Conflux 2024).
  *
  * It records and reports; a person decides. It never deprecates, transfers or
- * contacts anyone. Only extensions in the runner's own collectives can be
- * tracked, and only the username (or a collective token's collective) and
- * `collectives` are read from the account.
+ * contacts anyone. `track` takes any extension the registry has, in any
+ * collective, and names the team that built it and the team adopting it; it
+ * only reads the registry. Only the username (or a collective token's
+ * collective) and `collectives` are read from the account, to scope the
+ * report's inventory and `assessSupply`.
  *
  * `assessSupply` also reads review files from public GitHub over HTTPS, or
  * from an Amp-hosted repository with a shallow git clone, and logs nothing.
@@ -23,7 +25,6 @@ import {
   agree,
   type Agreement,
   answerCall,
-  assertOwnCollective,
   type Candidate,
   type CapabilityCall,
   closeCall,
@@ -81,6 +82,9 @@ const HandshakeSchema = z.object({
 
 const CandidateSchema = z.object({
   extension: z.string(),
+  // Records made before teams were named have none.
+  sourceTeam: z.string().nullable().default(null),
+  adoptingTeam: z.string().nullable().default(null),
   stage: StageSchema,
   cycle: z.number().int(),
   // Old labels and free-text decisions cannot establish mutual agreement.
@@ -499,7 +503,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.01.1",
+  version: "2026.12.01.2",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -533,6 +537,12 @@ export const model = {
       toVersion: "2026.12.01.1",
       description:
         "Adds the platform's inspection, each party's own agreement to a trial and to adoption, retiring an adoption, and the supply-side assessment (assessSupply). Stored records load with no inspection and nobody's agreement; old agreement text is kept as terms, not read as consent.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.01.2",
+      description:
+        "track names the team that built the extension and the team adopting it (or the call it answers), refuses one team on both sides, and takes extensions in any collective, reading the registry only. Stored records load with no teams and report 'Teams not named'.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -641,28 +651,78 @@ export const model = {
     },
     track: {
       description:
-        "Start tracking an extension in one of your collectives (stage 0 or 1).",
+        "Start tracking an extension one team built and another team adopts (stage 0 or 1). It may be in any collective; the registry is only read.",
       arguments: z.object({
         extension: z.string().describe("@collective/name"),
         stage: z.number().int().min(0).max(1).default(1),
+        sourceTeam: z.string().describe("The team that built the extension."),
+        adoptingTeam: z.string().optional().describe(
+          "The team adopting it. Defaults to the platform of the call given in call.",
+        ),
+        call: z.string().optional().describe(
+          "The open call this extension answers; its platform is the adopting team.",
+        ),
         _registry: Registry,
       }),
       execute: async (
-        args: { extension: string; stage: number; _registry?: RegistryPort },
+        args: {
+          extension: string;
+          stage: number;
+          sourceTeam: string;
+          adoptingTeam?: string;
+          call?: string;
+          _registry?: RegistryPort;
+        },
         context: Ctx,
       ) => {
         const reg = args._registry ?? swampRegistry;
-        const who = await reg.whoami();
-        assertOwnCollective(args.extension, who.collectives);
         const state = await load(context);
         const store = state.candidates;
         if (store[args.extension]) {
           throw new Error(`${args.extension} is already tracked.`);
         }
-        store[args.extension] = newCandidate(
+        let adoptingTeam = args.adoptingTeam ?? "";
+        if (args.call !== undefined) {
+          const call = Object.hasOwn(state.calls, args.call)
+            ? state.calls[args.call]
+            : undefined;
+          if (!call) {
+            throw new Error(
+              `No call '${args.call}'. Open it with 'call' first.`,
+            );
+          }
+          // The call's platform is the adopting team; a different name would
+          // put the call under one platform and the adoption under another.
+          if (
+            args.adoptingTeam !== undefined &&
+            args.adoptingTeam.trim().toLowerCase() !==
+              call.platform.toLowerCase()
+          ) {
+            throw new Error(
+              `Call '${call.id}' was posted by ${call.platform}, so ${call.platform} is the adopting team, not ${args.adoptingTeam.trim()}.`,
+            );
+          }
+          adoptingTeam = call.platform;
+        }
+        let candidate = newCandidate(
           args.extension,
           args.stage as Stage,
+          new Date().toISOString(),
+          { sourceTeam: args.sourceTeam, adoptingTeam },
         );
+        if (args.call !== undefined) {
+          candidate = answerCall(candidate, state.calls, args.call);
+        }
+        try {
+          await reg.info(args.extension);
+        } catch (error) {
+          throw new Error(
+            `${args.extension} is not in the registry, or the registry could not be read: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+        store[args.extension] = candidate;
         context.logger.info("Tracking {e}", { e: args.extension });
         return save(context, state);
       },
@@ -955,18 +1015,21 @@ export const model = {
     },
     report: {
       description:
-        "Write markdown and HTML reports for your own collectives, including untracked registry extensions. Reads one registry listing per collective (paginated above 100); never starts tracking automatically.",
+        "Write markdown and HTML reports of the tracked extensions and of your own collectives, including untracked registry extensions. Reads one registry listing per collective (paginated above 100); never starts tracking automatically.",
       arguments: z.object({ _registry: Registry }),
       execute: async (args: { _registry?: RegistryPort }, context: Ctx) => {
         const reg = args._registry ?? swampRegistry;
-        // Authenticate before rendering: an old tracked record must not expose
-        // extensions from a collective the runner no longer belongs to.
+        // Authenticate before rendering. A record that names its teams was
+        // tracked from the registry and is shown wherever it lives. An older
+        // record was tracked under the own-collective rule, so it is shown
+        // only while the runner still belongs to its collective.
         const who = await reg.whoami();
         const collectives = [
           ...new Set(who.collectives.map((c) => c.toLowerCase())),
         ];
         const state = await load(context);
         const candidates = Object.values(state.candidates).filter((c) =>
+          c.sourceTeam !== null ||
           collectives.includes(collectiveOf(c.extension))
         );
         const calls = Object.values(state.calls);

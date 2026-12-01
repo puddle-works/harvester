@@ -33,6 +33,9 @@ const candidates: Candidate[] = names.slice(0, 10).map((name, i) => ({
   ...newCandidate(name, i === 0 ? 0 : 1, "2026-10-15T09:00:00.000Z"),
   stage: stages[i],
   stageEnteredAt: "2026-11-06T09:00:00.000Z",
+  // The last record predates named teams, to show how old records read.
+  sourceTeam: i === 9 ? null : "Payments",
+  adoptingTeam: i === 9 ? null : "Developer Experience",
   discoveryNotes:
     "Found in the Payments team demo; Developer Experience is following up.",
   flowEvidence: i === 2
