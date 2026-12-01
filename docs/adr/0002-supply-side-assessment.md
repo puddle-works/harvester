@@ -48,7 +48,7 @@ Mark's Mac.
 - A repository on any other host is never tried, and its barrier says so
   rather than suggesting it may be private.
 - Reads are bounded: 15 seconds per request, 60 per git command, 1 MB per file,
-  100 files per repository. GitHub files are fetched only from
+  20 files per repository. GitHub files are fetched only from
   raw.githubusercontent.com, and the Amp clone fetches no file contents except
   the review files. Untrusted text is reduced to one line before it reaches a
   draft.

@@ -235,7 +235,7 @@ const GIT_TIMEOUT_MS = 60_000;
 /** Largest review file read; larger ones are reported as not valid rubrics. */
 const MAX_REVIEW_BYTES = 1_000_000;
 /** Most review files read from one repository. */
-const MAX_REVIEW_FILES = 100;
+const MAX_REVIEW_FILES = 20;
 
 /** A status that says nothing about the repository itself. */
 const transient = (status: number) =>
@@ -312,12 +312,16 @@ export async function githubReviews(
   const parsed = z.array(
     z.object({ name: z.string(), download_url: z.string().nullable() }),
   ).safeParse(await listing.json());
-  // swamp-extension-review is a file, not a folder.
-  if (!parsed.success) return null;
+  // swamp-extension-review is a file, not a folder: not a valid rubric.
+  if (!parsed.success) return [{ name: "swamp-extension-review", text: null }];
   const out: ReviewFile[] = [];
   for (const entry of parsed.data.slice(0, MAX_REVIEW_FILES)) {
     if (!entry.name.endsWith(".json") || !entry.download_url) continue;
-    if (!entry.download_url.startsWith(RAW_HOST)) return null;
+    if (!entry.download_url.startsWith(RAW_HOST)) {
+      // Never fetched from anywhere else.
+      out.push({ name: entry.name, text: null });
+      continue;
+    }
     const file = await read(entry.download_url);
     if (!file.ok) {
       await file.body?.cancel();
@@ -342,10 +346,17 @@ async function ampReviews(url: string): Promise<ReviewFile[] | null> {
     const result = await new Deno.Command("git", {
       args,
       stdout: "piped",
-      stderr: "piped",
+      // Piped stderr would be held open by git-remote-http after git is
+      // killed, so .output() would outlive the timeout.
+      stderr: "null",
       signal,
-      // Never wait for a password prompt.
-      env: { GIT_TERMINAL_PROMPT: "0" },
+      env: {
+        // Never wait for a password prompt.
+        GIT_TERMINAL_PROMPT: "0",
+        // Give up on a transfer slower than 1 kB/s for 30 s.
+        GIT_HTTP_LOW_SPEED_LIMIT: "1000",
+        GIT_HTTP_LOW_SPEED_TIME: "30",
+      },
     }).output();
     if (signal.aborted) throw new Error(`git ${args[0]} timed out`);
     return result;
@@ -369,16 +380,18 @@ async function ampReviews(url: string): Promise<ReviewFile[] | null> {
       "-C",
       dir,
       "ls-tree",
+      "-z",
       "--long",
       "HEAD",
       "swamp-extension-review/",
     ]);
     if (!listed.success) return null;
     const out: ReviewFile[] = [];
-    const lines = new TextDecoder().decode(listed.stdout).split("\n")
+    // -z: paths are not quoted, so unusual names are read as they are.
+    const lines = new TextDecoder().decode(listed.stdout).split("\0")
       .filter((line) => line.endsWith(".json")).slice(0, MAX_REVIEW_FILES);
     for (const line of lines) {
-      const match = /^(\d+) (\w+) ([0-9a-f]+) +(-|\d+)\t(.+)$/.exec(line);
+      const match = /^(\d+) (\w+) ([0-9a-f]+) +(-|\d+)\t(.+)$/s.exec(line);
       if (!match) continue;
       const [, mode, type, sha, size, path] = match;
       const name = path.slice(path.lastIndexOf("/") + 1);

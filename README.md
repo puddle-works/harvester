@@ -235,7 +235,7 @@ Review rubrics are read from where the registry says the repository is:
   can only read GitHub and Amp-hosted repositories.
 
 Each network read times out after 15 seconds and each git command after 60.
-Review files over 1 MB are not read, and at most 100 are read per repository.
+Review files over 1 MB are not read, and at most 20 are read per repository.
 Text taken from review files and the registry is reduced to one line before it
 goes into a draft, so it can't add sections to the markdown you copy from.
 

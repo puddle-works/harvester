@@ -178,16 +178,21 @@ export function parseReview(raw: Record<string, unknown>): Review {
   return {
     version: clean(version, 60),
     reviewedAt: clean(str(raw.reviewedAt) ?? "", 40),
-    // Ids and verdicts end up in drafts; keep only the rubric's own shapes.
-    dimensions: raw.dimensions.filter((d: Record<string, unknown>) =>
-      typeof d?.id === "string" && DIMENSION_ID.test(d.id)
-    ).map((d: Record<string, unknown>) => ({
-      id: String(d.id),
-      verdict: typeof d.verdict === "string" && /^[a-z]{1,20}$/.test(d.verdict)
-        ? d.verdict
-        : "unknown",
-      note: String(d.note ?? ""),
-    })),
+    // Ids and verdicts end up in drafts, so they are reduced to the rubric's
+    // own shapes; a dimension is never dropped, so no finding can be hidden.
+    dimensions: raw.dimensions.map((d: Record<string, unknown>) => {
+      const id = typeof d?.id === "string"
+        ? d.id.trim().toLowerCase().replace(/_/g, "-")
+        : "";
+      const verdict = typeof d?.verdict === "string"
+        ? d.verdict.trim().toLowerCase()
+        : "";
+      return {
+        id: DIMENSION_ID.test(id) ? id : "unnamed",
+        verdict: /^[a-z]{1,20}$/.test(verdict) ? verdict : "unknown",
+        note: String(d?.note ?? ""),
+      };
+    }),
   };
 }
 
@@ -250,7 +255,10 @@ function unreadableText(repository: string | null): string {
   if (ampRepository(repository)) {
     return `The repository is Amp-hosted (${repository}) and its review rubric couldn't be read, so nothing shows the published version was reviewed.`;
   }
-  if (githubRepository(repository)) {
+  if (/^https:\/\/github\.com\//.test(repository)) {
+    if (!githubRepository(repository)) {
+      return `${repository} is not a valid repository URL, so no review rubric can be read from it.`;
+    }
     return `The review rubric in ${repository} could not be read publicly (the repository may be private), so another team can't see that the published version was reviewed.`;
   }
   let host = repository;

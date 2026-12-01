@@ -352,3 +352,29 @@ Deno.test("untrusted rubric and registry text cannot add lines to a draft", () =
   assert(!lines.some((l) => l.startsWith("### Injected")), md);
   assertEquals(lines.filter((l) => l.startsWith("sourceRef:")).length, 1);
 });
+
+Deno.test("an issue or failure is never dropped for an odd id or verdict spelling", () => {
+  const { reviews } = parseReviewFiles([{
+    name: "r.json",
+    text: JSON.stringify({
+      version: "2026.11.20.1",
+      reviewedAt: "2026-11-20T11:00:00Z",
+      dimensions: [
+        { id: "credentials_secrets", verdict: "issue", note: "" },
+        { id: "Data-Access", verdict: "FAIL", note: "" },
+        { id: 1, verdict: "Issue", note: "" },
+        { id: "lifetime-gc", verdict: "pass", note: "" },
+      ],
+    }),
+  }]);
+  const a = assess(clean, reviews, NOW);
+  assertEquals(a.barriers.map((b) => b.key), ["review-issues"]);
+  assertEquals(a.review?.issues.length, 3);
+  assert(a.barriers[0].text.includes("data-access (fail)"), a.barriers[0].text);
+});
+
+Deno.test("a GitHub URL that names no repository says so", () => {
+  const facts = parseSupply(info({ repository: "https://github.com/pw/.." }));
+  const text = assess(facts, null, NOW).barriers[0].text;
+  assert(text.includes("not a valid repository URL"), text);
+});

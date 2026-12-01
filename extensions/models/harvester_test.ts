@@ -801,13 +801,24 @@ Deno.test("GitHub review files come only from raw.githubusercontent.com and are 
     { name: "a.json", text: '{"version":"1"}' },
     { name: "big.json", text: null },
   ]);
+  // A file elsewhere is never fetched, and is reported as not a valid rubric.
   const elsewhere = stubFetch({
     [`${API}/contents/swamp-extension-review`]: listing([
       { name: "a.json", download_url: "http://169.254.169.254/a.json" },
     ]),
   });
-  assertEquals(await githubReviews("acme", "tool", elsewhere.get), null);
+  assertEquals(await githubReviews("acme", "tool", elsewhere.get), [
+    { name: "a.json", text: null },
+  ]);
   assert(!elsewhere.calls.some((c) => c.url.startsWith("http://169")));
+  // swamp-extension-review is a file, not a folder.
+  const file = stubFetch({
+    [`${API}/contents/swamp-extension-review`]: () =>
+      Response.json({ name: "swamp-extension-review", type: "file" }),
+  });
+  assertEquals(await githubReviews("acme", "tool", file.get), [
+    { name: "swamp-extension-review", text: null },
+  ]);
 });
 
 Deno.test("assessSupply reports a broken review file as a barrier", async () => {
