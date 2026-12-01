@@ -368,14 +368,40 @@ Deno.test("old stage 6 data retains its evidence without inferring adoption", as
       },
     },
   });
+  // Agreement text from an old record is not either party's agreement.
+  await assertRejects(
+    () =>
+      model.methods.decide.execute({
+        extension: "@acme/tool",
+        outcome: "adopted",
+        note: "Agreement reviewed",
+      }, second.context),
+    Error,
+    "agree to=collaboration party=platform",
+  );
+  for (const to of ["collaboration", "adoption"] as const) {
+    for (const party of ["platform", "source"] as const) {
+      // Parse as swamp does, so an argument missing from the schema fails.
+      await model.methods.agree.execute(
+        model.methods.agree.arguments.parse({
+          extension: "@acme/tool",
+          to,
+          party,
+          by: `${party} lead`,
+        }),
+        second.context,
+      );
+    }
+  }
   await model.methods.decide.execute({
     extension: "@acme/tool",
     outcome: "adopted",
     note: "Agreement reviewed",
   }, second.context);
-  const adopted = (second.getWrittenResources()[0].data as unknown as {
+  const adopted = (second.getWrittenResources().at(-1)!.data as unknown as {
     candidates: Record<string, Candidate>;
   }).candidates["@acme/tool"];
+  assertEquals(adopted.consents.adoption.source?.by, "source lead");
   assertEquals(adopted.outcome, "adopted");
   assertEquals(adopted.stageEnteredAt, legacy.stageEnteredAt);
   assertEquals(adopted.credit, legacy.credit);

@@ -21,8 +21,8 @@ activities, not a checklist prescribed by Skelton.
 | 1 | Candidate | `discoveryNotes`: source team, how it was found, follow-up owner/action. `flowEvidence`: a demonstrated improvement to flow or reduced effort. |
 | 2 | Value proposition | `valueStatement`: wider value, beneficiaries, incentives to share, stewardship costs and how to assess benefit. |
 | 3 | Showcase | A `showcase` record and `interest` from prospective consumers or platforms, with their feedback. A steward need not be agreed yet. |
-| 4 | Negotiate stewardship | Named `platform` and `steward`, `negotiationNotes`, `inspectionNotes` saying what the platform inspected and found, and `collaborationAgreement` recording both parties' agreement to scope and care responsibilities during a trial. |
-| 5 | Collaboration and possible adoption | `collaborationNotes` covering trial feedback and the originating team's needs. Adoption additionally requires a current inspection, `adoptionAgreement` from both parties, agreed stewardship, `credit`, and `offeringRef` linking a usable offering, documentation and support. |
+| 4 | Negotiate stewardship | Named `platform` and `steward`, `negotiationNotes`, `inspectionNotes` saying what the platform inspected and found, `collaborationAgreement` recording the terms of a trial (scope and care responsibilities), and each party's own agreement to those terms (`agree to=collaboration`). |
+| 5 | Collaboration and possible adoption | `collaborationNotes` covering trial feedback and the originating team's needs. Adoption additionally requires a current inspection, `adoptionAgreement` terms with each party's own agreement (`agree to=adoption`), agreed stewardship, `credit` recording the value recognised and attributing it back to the original grouping, and `offeringRef` linking a usable offering, documentation and support. |
 | 6 | Re-commoned (local interpretation) | An explicit adoption decision has been recorded. Use `reuseNotes` to review voluntary uptake, feedback and outcomes, including no uptake. |
 
 The diagram does not define node 6. This implementation uses it to record an
@@ -31,7 +31,26 @@ agreed adoption and shared offering; it does not claim that Skelton defined
 not to erasing an adopted capability's agreement, attribution and history.
 
 These are evidence records, not electronic signatures. Harvester checks that
-the records exist; a person must verify their content and both parties' consent.
+the records exist; a person must verify their content.
+
+## Shaking hands
+
+Skelton describes adoption as a handshake between the platform and the original
+grouping. Harvester records it in two steps. First record the terms with
+`collaborationAgreement` (for the trial) or `adoptionAgreement` (for adoption).
+Then each side records its own agreement with `agree`:
+
+```sh
+swamp model method run harvester agree --input extension=@acme/tool --input to=collaboration --input party=platform --input by="Developer platform team"
+swamp model method run harvester agree --input extension=@acme/tool --input to=collaboration --input party=source --input by="Payments team"
+```
+
+`party=source` is the original grouping. One side cannot agree for the other,
+and text in the terms that mentions agreement does not count. Changing the terms
+clears both sides' agreement to the old terms, so they agree again. Adoption is
+agreed separately, at stage 5, after the trial. Once a capability is adopted,
+the agreed terms and `credit` are kept as agreed and cannot be rewritten;
+`reuseNotes` stays open.
 
 ## Decisions and optional use
 
@@ -190,8 +209,10 @@ New evidence fields default to empty on read; existing evidence, readings and
 history are preserved. Old free-text decisions and core labels are not converted
 into adoption. Old stage-6 records show "Review adoption": review and record the
 inspection, agreement and offering evidence, then use `decide outcome=adopted`.
-Records from before inspections have none, so a trial or adoption in progress
-needs `inspectionNotes` before it can move on. Historical
+Records from before inspections and the two-step handshake have neither, so a
+trial or adoption in progress needs `inspectionNotes` and each party's `agree`
+before it can move on. Existing agreement text is kept as the terms; it is not
+read as either party's agreement. Historical
 cycle numbers remain stored, but stage 6 no longer increments them or resets
 evidence. No previously erased cycle evidence can be reconstructed by this change.
 

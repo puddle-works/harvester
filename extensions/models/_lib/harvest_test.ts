@@ -8,6 +8,8 @@ import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
   addReading,
   advance,
+  agree,
+  type Agreement,
   answerCall,
   assertOwnCollective,
   blockers,
@@ -179,11 +181,34 @@ Deno.test("entering stage 5 stores the latest pull count as the baseline", () =>
     collaborationAgreement:
       "Both teams agree to a trial; source team retains care.",
   });
-  const next = advance(c, 5, "handover", T1);
+  const next = advance(shake(c, "collaboration"), 5, "handover", T1);
   assertEquals(next.baselinePulls, 40);
 });
 
-/** A candidate at stage 4 with everything a trial needs. */
+/** Both parties agree to the recorded terms. */
+function shake(c: Candidate, to: Agreement, now = T1): Candidate {
+  return agree(
+    agree(c, to, "platform", "platform-team", now),
+    to,
+    "source",
+    "payments team",
+    now,
+  );
+}
+
+/** A candidate at stage 5 with everything adoption needs. */
+function adoptable(): Candidate {
+  let c = advance(shake(negotiated(), "collaboration"), 5, "trial", T1);
+  c = record(c, {
+    collaborationNotes: "Trial feedback led to a simpler setup",
+    adoptionAgreement: "Platform supports it; use stays optional",
+    credit: "Payments team: built it and cut onboarding to 30 minutes",
+    offeringRef: "https://example.com/tool/docs-and-support",
+  }, T1);
+  return shake(c, "adoption");
+}
+
+/** A candidate at stage 4 with everything a trial needs but the handshake. */
 function negotiated(): Candidate {
   return record(at(4), {
     steward: "platform-team",
@@ -195,16 +220,14 @@ function negotiated(): Candidate {
 }
 
 Deno.test("the platform inspects before the trial and before adoption", () => {
-  const uninspected = { ...negotiated(), inspection: null };
+  const uninspected = {
+    ...shake(negotiated(), "collaboration"),
+    inspection: null,
+  };
   assertEquals(blockers(uninspected, 5), [
     "Record what the platform inspected and found (inspectionNotes).",
   ]);
-  const ready = record(advance(negotiated(), 5, "trial", T1), {
-    collaborationNotes: "Trial feedback led to a simpler setup",
-    adoptionAgreement: "Platform supports it; use stays optional",
-    credit: "Payments team",
-    offeringRef: "https://example.com/tool/docs-and-support",
-  });
+  const ready = adoptable();
   assertEquals(decide(ready, "adopted", "go", T2).stage, 6);
   assertThrows(
     () => decide({ ...ready, inspection: null }, "adopted", "go"),
@@ -229,12 +252,13 @@ Deno.test("an inspection covers the concerns the registry showed, and no later o
     at: T1,
     seen: ["licence", "score"],
   });
+  seen = shake(seen, "collaboration");
   assertEquals(blockers(seen, 5), []);
   assertEquals(flags(seen).length, 2);
 
   // Inspected before the registry showed anything wrong.
   const stale = addReading(
-    negotiated(),
+    shake(negotiated(), "collaboration"),
     { ...poor, repositoryVerified: false },
     T2,
   );
@@ -383,10 +407,12 @@ Deno.test("a useful capability can be adopted without registry popularity or lab
       "Both teams accepted support responsibilities; use stays optional",
     credit: "Payments team",
   });
+  c = shake(c, "collaboration");
   for (const to of [1, 2, 3, 4, 5] as Stage[]) {
     c = advance(c, to, "evidence reviewed", T1);
   }
   assertEquals(c.baselinePulls, null);
+  c = shake(c, "adoption");
   assertThrows(() => decide(c, "adopted", "agree"), Error, "offeringRef");
   c = record(c, { offeringRef: "https://example.com/tool/docs-and-support" });
   assertThrows(() => decide(c, "adopted", "  "), Error, "reason");
@@ -494,4 +520,120 @@ Deno.test("a closed call keeps its answers but takes no new ones", () => {
     "closed",
   );
   assertEquals(linked.callId, call.id);
+});
+
+Deno.test("a handshake needs each party's own agreement, not text that mentions one", () => {
+  const refused = record(negotiated(), {
+    collaborationAgreement: "The payments team refused the trial.",
+  });
+  assertThrows(() => advance(refused, 5, "go"), Error, "party=source");
+
+  const oneSided = agree(
+    negotiated(),
+    "collaboration",
+    "platform",
+    "platform-team",
+    T1,
+  );
+  assertEquals(blockers(oneSided, 5), [
+    "Record that the original grouping agrees to the collaboration terms (agree to=collaboration party=source).",
+  ]);
+  // The platform agreeing twice is still one party.
+  assertEquals(
+    blockers(agree(oneSided, "collaboration", "platform", "cto", T2), 5).length,
+    1,
+  );
+
+  const both = agree(oneSided, "collaboration", "source", "payments team", T2);
+  assertEquals(both.consents.collaboration, {
+    platform: { by: "platform-team", at: T1 },
+    source: { by: "payments team", at: T2 },
+  });
+  assertEquals(advance(both, 5, "trial").stage, 5);
+});
+
+Deno.test("agreement is to recorded terms, and new terms need agreeing again", () => {
+  const bare = record(at(4), { negotiationNotes: "Talking" });
+  assertThrows(
+    () => agree(bare, "collaboration", "source", "payments team"),
+    Error,
+    "collaborationAgreement",
+  );
+  assertThrows(
+    () => agree(negotiated(), "collaboration", "source", "  "),
+    Error,
+    "by",
+  );
+  const shaken = shake(negotiated(), "collaboration");
+  // Recording the same terms again changes nothing.
+  assertEquals(
+    record(shaken, {
+      collaborationAgreement: "Two-team trial; source team retains care.",
+    }).consents,
+    shaken.consents,
+  );
+  const changed = record(shaken, {
+    collaborationAgreement: "Platform takes over care during the trial.",
+  });
+  assertEquals(changed.consents.collaboration, {
+    platform: null,
+    source: null,
+  });
+  assertEquals(blockers(changed, 5).length, 2);
+});
+
+Deno.test("adoption is agreed separately, after the trial, by both parties", () => {
+  const early = record(shake(negotiated(), "collaboration"), {
+    adoptionAgreement: "Platform supports it",
+  });
+  assertThrows(
+    () => agree(early, "adoption", "platform", "platform-team"),
+    Error,
+    "stage 5",
+  );
+  const ready = adoptable();
+  const half: Candidate = {
+    ...ready,
+    consents: {
+      ...ready.consents,
+      adoption: { ...ready.consents.adoption, source: null },
+    },
+  };
+  // Agreeing to the trial is not agreeing to hand the capability over.
+  assertThrows(
+    () => decide(half, "adopted", "Platform wants it"),
+    Error,
+    "agree to=adoption party=source",
+  );
+  assertEquals(decide(ready, "adopted", "Both agreed", T2).stage, 6);
+});
+
+Deno.test("adoption attributes the value back to the original grouping", () => {
+  assertThrows(
+    () => decide({ ...adoptable(), credit: null }, "adopted", "go"),
+    Error,
+    "attribute it back to the original grouping (credit)",
+  );
+});
+
+Deno.test("what both parties agreed cannot be rewritten after adoption", () => {
+  const adopted = decide(adoptable(), "adopted", "Both agreed", T2);
+  for (
+    const field of ["adoptionAgreement", "collaborationAgreement", "credit"]
+  ) {
+    assertThrows(
+      () => record(adopted, { [field]: "rewritten" }),
+      Error,
+      "kept as agreed",
+    );
+  }
+  assertThrows(
+    () => agree(adopted, "adoption", "source", "someone else"),
+    Error,
+    "only an active candidate",
+  );
+  assertEquals(
+    record(adopted, { reuseNotes: "Two teams use it" }).reuseNotes,
+    "Two teams use it",
+  );
 });

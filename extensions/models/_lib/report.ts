@@ -5,6 +5,7 @@
  * @module
  */
 import {
+  type Agreement,
   blockers,
   type Candidate,
   type CapabilityCall,
@@ -67,6 +68,19 @@ function change(c: Candidate): string {
   return d > 0 ? `+${d}` : `${d}`;
 }
 
+/** Who has agreed to the recorded terms, or null when there are no terms. */
+function handshake(c: Candidate, to: Agreement): string | null {
+  const terms = to === "collaboration"
+    ? c.collaborationAgreement
+    : c.adoptionAgreement;
+  if (!terms) return null;
+  const side = (name: string, consent: { by: string } | null) =>
+    `${name}: ${consent ? `agreed (${consent.by})` : "not recorded"}`;
+  return `${to === "collaboration" ? "Trial" : "Adoption"} handshake – ${
+    side("platform", c.consents[to].platform)
+  }; ${side("original grouping", c.consents[to].source)}.`;
+}
+
 /** The recorded facts under a candidate's status, as plain text. */
 function details(c: Candidate): string[] {
   const out: string[] = [];
@@ -74,6 +88,13 @@ function details(c: Candidate): string[] {
     out.push(
       `Inspected ${c.inspection.at.slice(0, 10)}: ${c.inspection.notes}`,
     );
+  }
+  for (const to of ["collaboration", "adoption"] as const) {
+    const line = handshake(c, to);
+    if (line) out.push(line);
+  }
+  if (c.credit) {
+    out.push(`Value attributed to the original grouping: ${c.credit}`);
   }
   if (c.decision) out.push(`Decision notes: ${c.decision}`);
   if (c.reuseNotes) out.push(`Reuse review: ${c.reuseNotes}`);

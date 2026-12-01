@@ -16,6 +16,8 @@ import { z } from "npm:zod@4";
 import {
   addReading,
   advance,
+  agree,
+  type Agreement,
   answerCall,
   assertOwnCollective,
   type Candidate,
@@ -24,10 +26,12 @@ import {
   collectiveOf,
   decide,
   newCandidate,
+  noConsents,
   openCall,
   type Outcome,
   parseInfo,
   parseWhoami,
+  type Party,
   readToday,
   record,
   type RegistryFacts,
@@ -44,6 +48,15 @@ export const GlobalArgsSchema = z.object({});
 
 const StageSchema = z.number().int().min(0).max(6);
 const OutcomeSchema = z.enum(["active", "deferred", "declined", "adopted"]);
+const AgreementSchema = z.enum(["collaboration", "adoption"]);
+const PartySchema = z.enum(["platform", "source"]);
+const ConsentSchema = z.object({ by: z.string(), at: z.string() }).nullable()
+  .default(null);
+// Records written before each party agreed separately have no consents.
+const HandshakeSchema = z.object({
+  platform: ConsentSchema,
+  source: ConsentSchema,
+}).default(() => ({ platform: null, source: null }));
 
 const CandidateSchema = z.object({
   extension: z.string(),
@@ -77,6 +90,10 @@ const CandidateSchema = z.object({
   collaborationAgreement: z.string().nullable().default(null),
   collaborationNotes: z.string().nullable().default(null),
   adoptionAgreement: z.string().nullable().default(null),
+  consents: z.object({
+    collaboration: HandshakeSchema,
+    adoption: HandshakeSchema,
+  }).default(noConsents),
   offeringRef: z.string().nullable().default(null),
   reuseNotes: z.string().nullable().default(null),
   decision: z.string().nullable(),
@@ -398,13 +415,13 @@ export const model = {
           "What the platform inspected and found, including any readiness flags. Needed before a trial and before adoption; replaces the last inspection.",
         ),
         collaborationAgreement: z.string().optional().describe(
-          "Both parties' agreement to a trial, including scope and care responsibilities.",
+          "The terms of the trial: scope and care responsibilities. Each party agrees with agree; new terms clear earlier agreement.",
         ),
         collaborationNotes: z.string().optional().describe(
           "Trial feedback, original team's needs and resulting changes.",
         ),
         adoptionAgreement: z.string().optional().describe(
-          "Both parties' acceptance and maintenance/support responsibilities; consumers remain free to choose.",
+          "The terms of the adoption: maintenance and support responsibilities; consumers remain free to choose. Each party agrees with agree; new terms clear earlier agreement.",
         ),
         offeringRef: z.string().optional().describe(
           "Link to the usable offering, documentation and support route.",
@@ -415,7 +432,9 @@ export const model = {
         decision: z.string().optional().describe(
           "Legacy free-text notes only. Use decide to set an outcome.",
         ),
-        credit: z.string().optional(),
+        credit: z.string().optional().describe(
+          "The value recognised, attributed back to the original grouping.",
+        ),
       }),
       execute: async (
         args: { extension: string } & Record<string, string | undefined>,
@@ -432,9 +451,42 @@ export const model = {
         return save(context, state);
       },
     },
+    agree: {
+      description:
+        "Record that one party agrees to the recorded terms of the trial (collaboration) or of the adoption. The handshake needs the platform and the original grouping to agree separately.",
+      arguments: z.object({
+        extension: z.string(),
+        to: AgreementSchema,
+        party: PartySchema.describe(
+          "platform, or source for the original grouping.",
+        ),
+        by: z.string().trim().min(1).describe(
+          "The team or role that agreed; no contact details.",
+        ),
+      }),
+      execute: async (
+        args: { extension: string; to: Agreement; party: Party; by: string },
+        context: Ctx,
+      ) => {
+        const state = await load(context);
+        const store = state.candidates;
+        store[args.extension] = agree(
+          tracked(store, args.extension),
+          args.to,
+          args.party,
+          args.by,
+        );
+        context.logger.info("{party} agrees to the {to} terms for {e}", {
+          party: args.party,
+          to: args.to,
+          e: args.extension,
+        });
+        return save(context, state);
+      },
+    },
     decide: {
       description:
-        "Record a reasoned defer, decline, resume (active), or adoption decision. Adoption requires agreement evidence at stage 5 and records stage 6. No registry writes or ownership transfer.",
+        "Record a reasoned defer, decline, resume (active), or adoption decision. Adoption requires an inspection and both parties' agreement at stage 5, and records stage 6. No registry writes or ownership transfer.",
       arguments: z.object({
         extension: z.string(),
         outcome: OutcomeSchema,

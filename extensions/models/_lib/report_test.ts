@@ -6,6 +6,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import {
   addReading,
+  agree,
   decide,
   newCandidate,
   openCall,
@@ -221,4 +222,25 @@ Deno.test("reports show what the platform inspected, escaped in HTML", () => {
     html.includes("Inspected 2026-11-13: Licence &lt;MIT&gt; and docs read"),
   );
   assert(!html.includes("<MIT>"));
+});
+
+Deno.test("reports show each party's agreement and the credit", () => {
+  let c = record({ ...newCandidate("@a/tool", 1, T0), stage: 4 }, {
+    collaborationAgreement: "Two-team trial",
+    credit: "Payments team cut onboarding to a day",
+  }, T0);
+  c = agree(c, "collaboration", "platform", "platform-team", T1);
+  for (const report of [renderReport([c], T1), renderReportHtml([c], T1)]) {
+    assert(
+      report.includes(
+        "Trial handshake – platform: agreed (platform-team); original grouping: not recorded.",
+      ),
+    );
+    assert(!report.includes("Adoption handshake"));
+    assert(
+      report.includes(
+        "Value attributed to the original grouping: Payments team cut onboarding to a day",
+      ),
+    );
+  }
 });
