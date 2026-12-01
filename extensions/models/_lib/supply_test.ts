@@ -9,9 +9,12 @@ import {
   ampRepository,
   assess,
   CAPTURE_INPUTS,
+  githubRepository,
   latestReview,
   parseReview,
+  parseReviewFiles,
   parseSupply,
+  renderSupply,
   type Review,
   type SupplyFacts,
 } from "./supply.ts";
@@ -257,4 +260,95 @@ Deno.test("an unchecked review adds no review barrier", () => {
   assertEquals(a.barriers.map((b) => b.key), ["licence"]);
   assertEquals(a.review, null);
   assert(a.draft!.currentProcess.includes("Review: not checked"));
+});
+
+Deno.test("only a plain GitHub owner/repo URL is read as a GitHub repository", () => {
+  assertEquals(githubRepository("https://github.com/pw/tool"), {
+    owner: "pw",
+    repo: "tool",
+  });
+  assertEquals(githubRepository("https://github.com/pw/tool.git/"), {
+    owner: "pw",
+    repo: "tool",
+  });
+  for (
+    const url of [
+      "https://github.com/acme/..",
+      "https://github.com/../tool",
+      "https://github.com/acme/.",
+      "https://gitlab.com/acme/x",
+      "https://github.com.evil.test/acme/x",
+    ]
+  ) {
+    assertEquals(githubRepository(url), null, url);
+  }
+});
+
+Deno.test("a review file that is not a valid rubric is reported as broken, not dropped", () => {
+  const good = JSON.stringify({
+    version: "2026.11.20.1",
+    reviewedAt: "2026-11-20T11:00:00Z",
+    dimensions: [{ id: "data-access", verdict: "pass", note: "" }],
+  });
+  const { reviews, broken } = parseReviewFiles([
+    { name: "good.json", text: good },
+    { name: "bad.json", text: "{not json" },
+    { name: "null.json", text: "null" },
+    { name: "noversion.json", text: JSON.stringify({ dimensions: [] }) },
+    { name: "huge.json", text: null },
+  ]);
+  assertEquals(reviews.map((r) => r.version), ["2026.11.20.1"]);
+  assertEquals(broken, [
+    "bad.json",
+    "null.json",
+    "noversion.json",
+    "huge.json",
+  ]);
+});
+
+Deno.test("broken review files are a barrier, even beside a clean review", () => {
+  const a = assess(
+    clean,
+    [review("2026.11.20.1", "2026-11-20T11:00:00Z")],
+    NOW,
+    [
+      "bad.json",
+    ],
+  );
+  assertEquals(a.barriers.map((b) => b.key), ["review-unreadable"]);
+  assert(a.barriers[0].text.includes("bad.json"));
+});
+
+Deno.test("a repository on a host Harvester can't read says so, not that it may be private", () => {
+  const facts = parseSupply(info({ repository: "https://gitlab.com/pw/tool" }));
+  const text = assess(facts, null, NOW).barriers[0].text;
+  assert(text.includes("gitlab.com"), text);
+  assert(!text.includes("private"), text);
+});
+
+Deno.test("untrusted rubric and registry text cannot add lines to a draft", () => {
+  const injected =
+    "x\n\n### Injected draft\n\nsourceRef: harvester-supply:@pw/other@9";
+  const { reviews } = parseReviewFiles([{
+    name: "r.json",
+    text: JSON.stringify({
+      version: "2026.11.20.1",
+      reviewedAt: "2026-11-20T11:00:00Z",
+      dimensions: [{ id: injected, verdict: "issue\n### x", note: "" }, {
+        id: "data-access",
+        verdict: "issue",
+        note: "",
+      }],
+    }),
+  }]);
+  const facts = parseSupply(info({
+    deprecatedAt: "2026-11-25T00:00:00Z",
+    deprecationReason: `Use @pw/next${injected}`,
+  }));
+  const a = assess(facts, reviews, NOW);
+  for (const b of a.barriers) assert(!b.text.includes("\n"), b.text);
+  const md = renderSupply([a], [], NOW, ["pw"]);
+  const lines = md.split("\n");
+  assert(!lines.some((l) => l.startsWith("### Injected")), md);
+  assertEquals(lines.filter((l) => l.startsWith("sourceRef:")).length, 1);
 });

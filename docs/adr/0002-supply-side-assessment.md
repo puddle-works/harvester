@@ -3,7 +3,8 @@
 ## Status
 
 Accepted, 1 December 2026 (strategy decision F8, option a). Amended the same
-day: Amp-hosted repositories, rate limits, and the MARSH decision.
+day: Amp-hosted repositories, rate limits, the MARSH decision, and the fixes
+from the 2026.12.01.1 adversarial review.
 
 ## Context
 
@@ -39,14 +40,25 @@ Mark's Mac.
   with a shallow clone using the runner's git credentials. Only that URL shape
   is accepted, because it becomes a git argument. A failed clone is reported as
   "Amp-hosted and couldn't be read", never as possibly private.
-- A refused GitHub read (403, 429 or 5xx) says nothing about the repository, so
-  that review is "not checked this run" and adds no barrier.
+- A refused GitHub read (403, 429 or 5xx, on any request including file
+  downloads) or a timeout says nothing about the repository, so that review is
+  "not checked this run" and adds no barrier.
+- A review file that is not a valid rubric is a defect in the repository, so it
+  is its own barrier (`review-unreadable`), naming the file.
+- A repository on any other host is never tried, and its barrier says so
+  rather than suggesting it may be private.
+- Reads are bounded: 15 seconds per request, 60 per git command, 1 MB per file,
+  100 files per repository. GitHub files are fetched only from
+  raw.githubusercontent.com, and the Amp clone fetches no file contents except
+  the review files. Untrusted text is reduced to one line before it reaches a
+  draft.
 - MARSH records are not an input (see Consequences).
 
 ## Consequences
 
-The method makes one registry read and one GitHub listing per extension, and
-is limited by GitHub's unauthenticated rate of 60 listings an hour.
+The method makes one registry read per extension and, for GitHub, one listing
+(two when the review folder is missing) plus one download per review file. It
+is limited by GitHub's unauthenticated rate of 60 requests an hour.
 
 MARSH records are not read. MARSH lives in the Amp-hosted, unpublished
 repository `puddleworks/marsh` (engine 0.1.0, extension 2026.11.23.1). Read

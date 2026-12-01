@@ -262,3 +262,21 @@ Deno.test("reports show a retired adoption with its reason, apart from adopted o
   assert(html.includes("Superseded by &lt;native&gt; onboarding"));
   assert(html.includes("1 adopted, retired, paused or under review"));
 });
+
+Deno.test("an adoption recorded before each side agreed separately does not read as unagreed", () => {
+  const old = {
+    ...newCandidate("@a/old", 1, T0),
+    stage: 6 as const,
+    outcome: "adopted" as const,
+    collaborationAgreement: "Trial agreed",
+    adoptionAgreement: "Support agreed",
+  };
+  for (const report of [renderReport([old], T1), renderReportHtml([old], T1)]) {
+    assert(!report.includes("not recorded"));
+    assert(
+      report.includes(
+        "agreement was recorded separately",
+      ),
+    );
+  }
+});

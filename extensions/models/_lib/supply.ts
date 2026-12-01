@@ -10,7 +10,12 @@
  *
  * @module
  */
-import { parseInfo, readiness, type RegistryFacts } from "./harvest.ts";
+import {
+  collectiveOf,
+  parseInfo,
+  readiness,
+  type RegistryFacts,
+} from "./harvest.ts";
 
 /** Registry facts the assessment reads, beyond those tracking stores. */
 export interface SupplyFacts extends RegistryFacts {
@@ -51,6 +56,7 @@ export type BarrierKey =
   | "deprecated"
   | "yanked"
   | "review-missing"
+  | "review-unreadable"
   | "review-outdated"
   | "review-issues";
 
@@ -101,6 +107,39 @@ export function ampRepository(url: string): string | null {
   return `https://ampcode.com/${match[1]}`;
 }
 
+const GITHUB_REPO =
+  /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+
+/**
+ * The owner and name of a GitHub repository URL, or null. They become parts
+ * of API paths, so dot segments are refused.
+ */
+export function githubRepository(
+  url: string,
+): { owner: string; repo: string } | null {
+  const match = GITHUB_REPO.exec(url);
+  if (!match) return null;
+  const [, owner, repo] = match;
+  if ([owner, repo].some((part) => part === "." || part === "..")) return null;
+  return { owner, repo };
+}
+
+/** One review file as read from a repository; text is null when too large. */
+export interface ReviewFile {
+  name: string;
+  text: string | null;
+}
+
+/**
+ * Registry and repository text is untrusted and ends up in drafts a person
+ * copies into Capture: keep it to one line of bounded length.
+ */
+export function clean(text: string, max = 300): string {
+  // deno-lint-ignore no-control-regex
+  const flat = text.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
 /** Days without a registry update before an extension counts as stale. */
 export const STALE_DAYS = 180;
 
@@ -110,17 +149,22 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 export function parseSupply(info: Record<string, unknown>): SupplyFacts {
   const extension = str(info.name);
   if (!extension) throw new Error("Registry output has no extension name.");
+  collectiveOf(extension);
   const deprecatedAt = str(info.deprecatedAt);
   const yankedAt = str(info.yankedAt);
+  const reason = (v: unknown) => clean(str(v) ?? "no reason given");
+  const facts = parseInfo(info);
+  const text = (v: string | null) => (v === null ? null : clean(v));
   return {
-    ...parseInfo(info),
+    ...facts,
+    latestVersion: text(facts.latestVersion),
+    license: text(facts.license),
+    labels: facts.labels.map((l) => clean(l, 60)),
     extension,
-    repository: str(info.repository),
-    updatedAt: str(info.updatedAt),
-    deprecated: deprecatedAt
-      ? str(info.deprecationReason) ?? "no reason given"
-      : null,
-    yanked: yankedAt ? str(info.yankReason) ?? "no reason given" : null,
+    repository: text(str(info.repository)),
+    updatedAt: text(str(info.updatedAt)),
+    deprecated: deprecatedAt ? reason(info.deprecationReason) : null,
+    yanked: yankedAt ? reason(info.yankReason) : null,
   };
 }
 
@@ -132,14 +176,45 @@ export function parseReview(raw: Record<string, unknown>): Review {
     throw new Error(`The review of ${version} has no dimensions.`);
   }
   return {
-    version,
-    reviewedAt: str(raw.reviewedAt) ?? "",
-    dimensions: raw.dimensions.map((d: Record<string, unknown>) => ({
-      id: String(d?.id ?? ""),
-      verdict: String(d?.verdict ?? ""),
-      note: String(d?.note ?? ""),
+    version: clean(version, 60),
+    reviewedAt: clean(str(raw.reviewedAt) ?? "", 40),
+    // Ids and verdicts end up in drafts; keep only the rubric's own shapes.
+    dimensions: raw.dimensions.filter((d: Record<string, unknown>) =>
+      typeof d?.id === "string" && DIMENSION_ID.test(d.id)
+    ).map((d: Record<string, unknown>) => ({
+      id: String(d.id),
+      verdict: typeof d.verdict === "string" && /^[a-z]{1,20}$/.test(d.verdict)
+        ? d.verdict
+        : "unknown",
+      note: String(d.note ?? ""),
     })),
   };
+}
+
+const DIMENSION_ID = /^[a-z0-9][a-z0-9-]{0,59}$/;
+
+/**
+ * Parse every review file. A file that isn't a valid rubric is a defect in the
+ * repository, so it is reported by name rather than skipped.
+ */
+export function parseReviewFiles(
+  files: ReviewFile[],
+): { reviews: Review[]; broken: string[] } {
+  const reviews: Review[] = [];
+  const broken: string[] = [];
+  for (const file of files) {
+    try {
+      if (file.text === null) throw new Error("too large");
+      const raw = JSON.parse(file.text);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new Error("not an object");
+      }
+      reviews.push(parseReview(raw));
+    } catch {
+      broken.push(clean(file.name, 120));
+    }
+  }
+  return { reviews, broken };
 }
 
 /** The latest review of `version`; repos keep one file per review round. */
@@ -168,27 +243,61 @@ const READINESS_TEXT: Record<string, Barrier> = {
   },
 };
 
+function unreadableText(repository: string | null): string {
+  if (!repository) {
+    return "There is no repository to read a review rubric from, so nothing shows the published version was reviewed.";
+  }
+  if (ampRepository(repository)) {
+    return `The repository is Amp-hosted (${repository}) and its review rubric couldn't be read, so nothing shows the published version was reviewed.`;
+  }
+  if (githubRepository(repository)) {
+    return `The review rubric in ${repository} could not be read publicly (the repository may be private), so another team can't see that the published version was reviewed.`;
+  }
+  let host = repository;
+  try {
+    host = new URL(repository).host || repository;
+  } catch {
+    // Not a URL: name it as given.
+  }
+  return `Harvester can't read review rubrics from ${host} (only GitHub and Amp-hosted repositories), so nothing here shows the published version was reviewed.`;
+}
+
 function reviewBarriers(
   facts: SupplyFacts,
   reviews: Review[] | null | undefined,
+  broken: string[],
 ): { barriers: Barrier[]; review: Assessment["review"] } {
   const version = facts.latestVersion;
   // Not checked this run: no judgement either way.
   if (reviews === undefined) return { review: null, barriers: [] };
+  const unreadable: Barrier[] = broken.length
+    ? [{
+      key: "review-unreadable",
+      text: `These review files are not valid rubrics: ${broken.join(", ")}.`,
+    }]
+    : [];
+  const result = reviewResult(facts, version, reviews, broken.length > 0);
+  return { ...result, barriers: [...unreadable, ...result.barriers] };
+}
+
+function reviewResult(
+  facts: SupplyFacts,
+  version: string | null,
+  reviews: Review[] | null,
+  anyBroken: boolean,
+): { barriers: Barrier[]; review: Assessment["review"] } {
   if (reviews === null) {
     return {
       review: null,
       barriers: [{
         key: "review-missing",
-        text: !facts.repository
-          ? "There is no repository to read a review rubric from, so nothing shows the published version was reviewed."
-          : ampRepository(facts.repository)
-          ? `The repository is Amp-hosted (${facts.repository}) and its review rubric couldn't be read, so nothing shows the published version was reviewed.`
-          : `The review rubric in ${facts.repository} could not be read publicly (the repository may be private), so another team can't see that the published version was reviewed.`,
+        text: unreadableText(facts.repository),
       }],
     };
   }
   if (reviews.length === 0) {
+    // Broken files were found, so the folder exists: no second barrier.
+    if (anyBroken) return { review: null, barriers: [] };
     return {
       review: null,
       barriers: [{
@@ -262,11 +371,13 @@ function draftFor(a: Omit<Assessment, "draft">): CaptureDraft {
  * Assess one extension. `reviews` is null when the repository's rubrics could
  * not be read, empty when it has none, and undefined when the read failed this
  * run for a reason that says nothing about the repository, such as a rate limit.
+ * `broken` names review files that are not valid rubrics.
  */
 export function assess(
   facts: SupplyFacts,
   reviews: Review[] | null | undefined,
   now: string,
+  broken: string[] = [],
 ): Assessment {
   const barriers: Barrier[] = [];
   for (const concern of readiness(facts)) {
@@ -309,7 +420,7 @@ export function assess(
       text: `Yanked from the registry: ${facts.yanked}.`,
     });
   }
-  const checked = reviewBarriers(facts, reviews);
+  const checked = reviewBarriers(facts, reviews, broken);
   barriers.push(...checked.barriers);
   const found = {
     extension: facts.extension,

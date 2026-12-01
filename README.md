@@ -115,8 +115,9 @@ Harvester reads the registry by running `swamp auth whoami` and
 `report` and `assessSupply` also run `swamp extension search --collective
 <own-collective>`: one listing per collective, with pages of 100 when needed.
 `assessSupply` then runs `swamp extension info` once per listed extension and
-reads review files from GitHub, or runs `git clone` for an Amp-hosted
-repository (below). Those are the only commands it runs. Tracked extension
+reads review files from GitHub over HTTPS. For an Amp-hosted repository it runs
+`git clone`, `git ls-tree` and `git cat-file` (below). Those are the only
+commands it runs. Tracked extension
 names must match `@collective/name` before they are passed to one.
 
 Pull the extension and create its model once:
@@ -200,7 +201,9 @@ may stop another team adopting it. It uses only facts that already exist:
   labels, last update (180 days or more counts as stale), deprecation and yanks;
 - the repository's `swamp-extension-review/*.json` rubrics: whether the
   published version was reviewed, and any `issue` or `fail` verdicts in its
-  latest review. `na` is not a barrier.
+  latest review. `na` is not a barrier. A review file that isn't a valid
+  rubric (not JSON, no version, too large, or a folder or link named `.json`)
+  is a barrier of its own, naming the file.
 
 ```sh
 swamp model method run harvester assessSupply
@@ -217,19 +220,30 @@ changes no extension and contacts no one.
 
 Review rubrics are read from where the registry says the repository is:
 
-- **GitHub**: one contents listing per repository from `api.github.com`, and
-  each JSON file from its download URL, without credentials. A private
-  repository reads as "could not be read publicly", which is what another team
-  would find.
-- **Amp-hosted** (`https://ampcode.com/@namespace/name`): a shallow `git clone`
-  with your own git credentials into a temporary directory, which is removed
-  afterwards. If the clone fails, the barrier says the repository is Amp-hosted
-  and couldn't be read.
+- **GitHub** (`https://github.com/owner/repo`): one contents listing per
+  repository from `api.github.com` (plus one more request when the folder is
+  missing, to tell a missing folder from a private repository), then each JSON
+  file, only from `raw.githubusercontent.com`. No credentials are sent. A
+  private repository reads as "could not be read publicly", which is what
+  another team would find.
+- **Amp-hosted** (`https://ampcode.com/@namespace/name`): a shallow clone
+  without a checkout or file contents, with your own git credentials, into a
+  temporary directory that is removed afterwards. Only the review files'
+  contents are then fetched. If the clone fails, the barrier says the
+  repository is Amp-hosted and couldn't be read.
+- **Anywhere else**: not tried. The barrier names the host and says Harvester
+  can only read GitHub and Amp-hosted repositories.
+
+Each network read times out after 15 seconds and each git command after 60.
+Review files over 1 MB are not read, and at most 100 are read per repository.
+Text taken from review files and the registry is reduced to one line before it
+goes into a draft, so it can't add sections to the markdown you copy from.
 
 Unauthenticated GitHub allows 60 requests an hour, about two assessments of a
-25-extension collective. If GitHub refuses a read (rate limit or outage), that
+25-extension collective (fewer if many repositories have no review folder). If
+GitHub refuses a read (rate limit or outage) or a read times out, that
 extension's review is marked "not checked this run" in the report and adds no
-barrier: run again after the limit resets. MARSH records are not read (see
+barrier: run again later. MARSH records are not read (see
 ADR 0002).
 
 ## Reaching an owner
@@ -268,7 +282,9 @@ evidence. No previously erased cycle evidence can be reconstructed by this chang
 
 ## Decisions
 
-Significant design decisions are recorded in [`docs/adr/`](docs/adr/).
+Significant design decisions are recorded as ADRs in the repository's
+[`docs/adr/`](https://github.com/puddle-works/harvester/tree/main/docs/adr)
+folder. They are not part of the published extension.
 
 [slides]: https://speakerdeck.com/matthewskelton/platform-engineering-done-well-innovation-efficiency-market-advantage-matthew-skelton-producttank-auckland
 [talk]: https://www.youtube.com/watch?v=BFCe-198Iig

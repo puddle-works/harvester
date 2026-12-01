@@ -7,8 +7,12 @@
  * tracked, and only the username (or a collective token's collective) and
  * `collectives` are read from the account.
  *
- * Output: a `candidates` resource holding every tracked extension, and the
- * weekly `report` as a markdown file and as an HTML page.
+ * `assessSupply` also reads review files from public GitHub over HTTPS, or
+ * from an Amp-hosted repository with a shallow git clone, and logs nothing.
+ *
+ * Output: a `candidates` resource holding every tracked extension, the weekly
+ * `report` as a markdown file and as an HTML page, and the latest supply-side
+ * assessment as the `supply` resource and the `supplyReport` markdown file.
  *
  * @module
  */
@@ -41,10 +45,12 @@ import {
   ampRepository,
   assess,
   type Assessment,
-  parseReview,
+  githubRepository,
+  parseReviewFiles,
   parseSupply,
   renderSupply,
   type Review,
+  type ReviewFile,
 } from "./_lib/supply.ts";
 import {
   type CollectiveInventory,
@@ -214,58 +220,179 @@ export const swampRegistry: RegistryPort = {
 export interface SupplySource {
   /** The raw `swamp extension info --json` output. */
   info(extension: string): Promise<Record<string, unknown>>;
-  /** The repository's review rubrics; null when they cannot be read. */
-  reviews(repository: string): Promise<Record<string, unknown>[] | null>;
+  /**
+   * The repository's review files as text; null when they cannot be read.
+   * Throws when the read failed for a reason that says nothing about the
+   * repository, such as a rate limit, an outage or a timeout.
+   */
+  reviews(repository: string): Promise<ReviewFile[] | null>;
 }
 
-const GITHUB = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+/** Longest a single network read may take. */
+const FETCH_TIMEOUT_MS = 15_000;
+/** Longest a git command may take. */
+const GIT_TIMEOUT_MS = 60_000;
+/** Largest review file read; larger ones are reported as not valid rubrics. */
+const MAX_REVIEW_BYTES = 1_000_000;
+/** Most review files read from one repository. */
+const MAX_REVIEW_FILES = 100;
+
+/** A status that says nothing about the repository itself. */
+const transient = (status: number) =>
+  status === 403 || status === 429 || status >= 500;
+
+/** Read a body as text, or null if it is larger than the cap. */
+async function cappedText(response: Response): Promise<string | null> {
+  const length = Number(response.headers.get("content-length") ?? 0);
+  if (length > MAX_REVIEW_BYTES) {
+    await response.body?.cancel();
+    return null;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_REVIEW_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.length;
+  }
+  return new TextDecoder().decode(all);
+}
+
+const RAW_HOST = "https://raw.githubusercontent.com/";
 
 /**
- * Review files from an Amp-hosted repository: a shallow clone without a
- * checkout, with the runner's own git credentials, into a temporary directory
- * that is removed afterwards. Null when the clone fails.
+ * Review files from a public GitHub repository, without credentials. Null
+ * when the repository can't be read publicly; throws on a rate limit, an
+ * outage or a timeout. Files are fetched only from raw.githubusercontent.com.
  */
-async function ampReviews(
-  url: string,
-): Promise<Record<string, unknown>[] | null> {
+export async function githubReviews(
+  owner: string,
+  repo: string,
+  get: typeof fetch = fetch,
+): Promise<ReviewFile[] | null> {
+  const read = async (url: string, init: RequestInit = {}) => {
+    const response = await get(url, {
+      ...init,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (transient(response.status)) {
+      await response.body?.cancel();
+      throw new Error(`GitHub refused the read (${response.status})`);
+    }
+    return response;
+  };
+  const api = `https://api.github.com/repos/${owner}/${repo}`;
+  const listing = await read(`${api}/contents/swamp-extension-review`, {
+    headers: { accept: "application/vnd.github+json" },
+  });
+  if (listing.status === 404) {
+    await listing.body?.cancel();
+    // A missing folder and a private repository look the same here.
+    const exists = await read(api);
+    await exists.body?.cancel();
+    return exists.ok ? [] : null;
+  }
+  if (!listing.ok) {
+    await listing.body?.cancel();
+    return null;
+  }
+  const parsed = z.array(
+    z.object({ name: z.string(), download_url: z.string().nullable() }),
+  ).safeParse(await listing.json());
+  // swamp-extension-review is a file, not a folder.
+  if (!parsed.success) return null;
+  const out: ReviewFile[] = [];
+  for (const entry of parsed.data.slice(0, MAX_REVIEW_FILES)) {
+    if (!entry.name.endsWith(".json") || !entry.download_url) continue;
+    if (!entry.download_url.startsWith(RAW_HOST)) return null;
+    const file = await read(entry.download_url);
+    if (!file.ok) {
+      await file.body?.cancel();
+      out.push({ name: entry.name, text: null });
+      continue;
+    }
+    out.push({ name: entry.name, text: await cappedText(file) });
+  }
+  return out;
+}
+
+/**
+ * Review files from an Amp-hosted repository: a shallow, blobless clone
+ * without a checkout, with the runner's own git credentials, into a temporary
+ * directory that is removed afterwards. Only the review files' blobs are
+ * fetched. Null when the clone fails; throws when git times out.
+ */
+async function ampReviews(url: string): Promise<ReviewFile[] | null> {
   const dir = await Deno.makeTempDir({ prefix: "harvester-review-" });
-  const git = (args: string[]) =>
-    new Deno.Command("git", {
+  const git = async (args: string[]) => {
+    const signal = AbortSignal.timeout(GIT_TIMEOUT_MS);
+    const result = await new Deno.Command("git", {
       args,
       stdout: "piped",
       stderr: "piped",
+      signal,
       // Never wait for a password prompt.
       env: { GIT_TERMINAL_PROMPT: "0" },
     }).output();
+    if (signal.aborted) throw new Error(`git ${args[0]} timed out`);
+    return result;
+  };
   try {
     const clone = await git([
       "clone",
       "--quiet",
       "--depth",
       "1",
+      "--filter=blob:none",
       "--no-checkout",
       "--",
       url,
       dir,
     ]);
     if (!clone.success) return null;
+    // Blob entries only, with their sizes: a folder or link named *.json is
+    // not a rubric, and an oversized blob is never read.
     const listed = await git([
       "-C",
       dir,
       "ls-tree",
-      "--name-only",
+      "--long",
       "HEAD",
       "swamp-extension-review/",
     ]);
     if (!listed.success) return null;
-    const out: Record<string, unknown>[] = [];
-    for (
-      const path of new TextDecoder().decode(listed.stdout).split("\n")
-    ) {
-      if (!path.endsWith(".json")) continue;
-      const file = await git(["-C", dir, "show", `HEAD:${path}`]);
-      if (!file.success) return null;
-      out.push(JSON.parse(new TextDecoder().decode(file.stdout)));
+    const out: ReviewFile[] = [];
+    const lines = new TextDecoder().decode(listed.stdout).split("\n")
+      .filter((line) => line.endsWith(".json")).slice(0, MAX_REVIEW_FILES);
+    for (const line of lines) {
+      const match = /^(\d+) (\w+) ([0-9a-f]+) +(-|\d+)\t(.+)$/.exec(line);
+      if (!match) continue;
+      const [, mode, type, sha, size, path] = match;
+      const name = path.slice(path.lastIndexOf("/") + 1);
+      if (
+        type !== "blob" || mode === "120000" || Number(size) > MAX_REVIEW_BYTES
+      ) {
+        out.push({ name, text: null });
+        continue;
+      }
+      const file = await git(["-C", dir, "cat-file", "blob", sha]);
+      out.push({
+        name,
+        text: file.success ? new TextDecoder().decode(file.stdout) : null,
+      });
     }
     return out;
   } finally {
@@ -276,53 +403,13 @@ async function ampReviews(
 /** The registry through the swamp CLI; review files from GitHub or Amp. */
 export const swampSupply: SupplySource = {
   info: (extension) => swampJson(["extension", "info", extension]),
-  reviews: async (repository) => {
+  reviews: (repository) => {
     const amp = ampRepository(repository);
-    if (amp) return await ampReviews(amp);
-    const match = GITHUB.exec(repository);
-    if (!match) return null;
-    const [, owner, repo] = match;
-    const listing = await fetch(
-      `https://api.github.com/repos/${owner}/${repo}/contents/swamp-extension-review`,
-      { headers: { accept: "application/vnd.github+json" } },
-    );
-    if (listing.status === 404) {
-      await listing.body?.cancel();
-      // A missing folder and a private repository look the same here.
-      const exists = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}`,
-      );
-      await exists.body?.cancel();
-      if (exists.status === 403 || exists.status === 429) {
-        throw new Error(`GitHub refused the read (${exists.status})`);
-      }
-      return exists.ok ? [] : null;
-    }
-    if (
-      listing.status === 403 || listing.status === 429 || listing.status >= 500
-    ) {
-      await listing.body?.cancel();
-      // A rate limit or outage says nothing about the repository.
-      throw new Error(`GitHub refused the read (${listing.status})`);
-    }
-    if (!listing.ok) {
-      await listing.body?.cancel();
-      return null;
-    }
-    const entries = z.array(
-      z.object({ name: z.string(), download_url: z.string().nullable() }),
-    ).parse(await listing.json());
-    const out: Record<string, unknown>[] = [];
-    for (const entry of entries) {
-      if (!entry.name.endsWith(".json") || !entry.download_url) continue;
-      const file = await fetch(entry.download_url);
-      if (!file.ok) {
-        await file.body?.cancel();
-        return null;
-      }
-      out.push(await file.json());
-    }
-    return out;
+    if (amp) return ampReviews(amp);
+    const github = githubRepository(repository);
+    // Other hosts are never tried; the assessment says so.
+    if (!github) return Promise.resolve(null);
+    return githubReviews(github.owner, github.repo);
   },
 };
 
@@ -796,10 +883,11 @@ export const model = {
           try {
             const facts = parseSupply(await source.info(name));
             let reviews: Review[] | null | undefined = null;
+            let broken: string[] = [];
             if (facts.repository) {
               try {
-                reviews = (await source.reviews(facts.repository))
-                  ?.map(parseReview) ?? null;
+                const files = await source.reviews(facts.repository);
+                if (files) ({ reviews, broken } = parseReviewFiles(files));
               } catch (error) {
                 reviews = undefined;
                 unchecked.push({
@@ -814,7 +902,7 @@ export const model = {
                 });
               }
             }
-            assessments.push(assess(facts, reviews, now));
+            assessments.push(assess(facts, reviews, now, broken));
           } catch (error) {
             // One unreadable extension must not lose the others.
             unreadable.push(name);

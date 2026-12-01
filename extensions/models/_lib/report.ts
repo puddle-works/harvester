@@ -74,6 +74,15 @@ function handshake(c: Candidate, to: Agreement): string | null {
     ? c.collaborationAgreement
     : c.adoptionAgreement;
   if (!terms) return null;
+  const settled = c.outcome === "adopted" || c.outcome === "retired";
+  if (
+    settled && !c.consents[to].platform && !c.consents[to].source
+  ) {
+    // Adopted before each side's agreement was recorded; agree can't add it now.
+    return `${
+      to === "collaboration" ? "Trial" : "Adoption"
+    } terms agreed before each side's agreement was recorded separately.`;
+  }
   const side = (name: string, consent: { by: string } | null) =>
     `${name}: ${consent ? `agreed (${consent.by})` : "not recorded"}`;
   return `${to === "collaboration" ? "Trial" : "Adoption"} handshake – ${
