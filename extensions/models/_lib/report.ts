@@ -107,7 +107,16 @@ function progress(c: Candidate) {
       ready: false,
       label: "Adopted",
       message:
-        "Available for voluntary use. Record reuseNotes; start new discovery separately.",
+        "Available for voluntary use. Record reuseNotes; start new discovery separately, and retire it with decide when the platform stops offering it.",
+      stops: [],
+    };
+  }
+  if (c.outcome === "retired") {
+    return {
+      ready: false,
+      label: "Retired",
+      message:
+        "No longer offered by the platform. The agreement, attribution and history are kept.",
       stops: [],
     };
   }
@@ -309,6 +318,8 @@ a:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
 .wave-item.declined .wave-status{color:#fda4af}
 .wave-item.adopted{border-left:3px solid #c4b5fd}
 .wave-item.adopted .wave-status{color:#c4b5fd}
+.wave-item.retired{border-left:3px dotted #c4b5fd}
+.wave-item.retired .wave-status{color:var(--text2)}
 .wave-item.call{border-left-style:dashed}
 .stage-empty{font-size:11px;color:var(--text2);padding-left:34px}
 .wave-caption{font-size:12px;color:var(--text2);max-width:980px}
@@ -518,7 +529,7 @@ export function renderReportHtml(
   const settled = candidates.length - ready - waiting;
   const title = candidates.length === 0
     ? "No extensions are tracked"
-    : `${ready} ready · ${waiting} waiting for evidence · ${settled} adopted, paused or under review`;
+    : `${ready} ready · ${waiting} waiting for evidence · ${settled} adopted, retired, paused or under review`;
   const rows = candidates.map((c, index) => {
     const state = states[index];
     const last = c.readings.at(-1);

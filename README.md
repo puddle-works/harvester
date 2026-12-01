@@ -54,8 +54,8 @@ the agreed terms and `credit` are kept as agreed and cannot be rewritten;
 
 ## Decisions and optional use
 
-Stage describes the activity; `outcome` is `active`, `deferred`, `declined` or
-`adopted`. Use `decide` with a reason to defer or decline at any pre-adoption
+Stage describes the activity; `outcome` is `active`, `deferred`, `declined`,
+`adopted` or `retired`. Use `decide` with a reason to defer or decline at any pre-adoption
 stage. These are legitimate outcomes, not missing evidence. The current owner
 retains care. Resume with `outcome=active` and a reason; earlier evidence and the
 decision history remain available.
@@ -64,6 +64,13 @@ Use `decide` with `outcome=adopted` at stage 5 once the agreement and offering
 evidence are present. It records stage 6. Neither `record decision=...` nor a
 registry label constitutes an adoption decision. `advance` handles activities
 0–5 only; it cannot adopt or reset stage 6.
+
+Skelton expects technology "to disappear in a short space of time" (58:43).
+When the platform stops offering an adopted capability, use `decide` with
+`outcome=retired` and a reason. Only an adopted capability can be retired;
+before adoption use `deferred` or `declined`. A retired record keeps its stage,
+agreement, attribution and history, takes no new agreements, and cannot be
+reopened: what follows it is a new call or candidate. `reuseNotes` stays open.
 
 Platform adoption does not mandate consumer uptake. Record consumer experience
 separately in `reuseNotes`; a download count does not establish voluntary use or
@@ -193,7 +200,7 @@ This remains a tracker for nominated extensions in your own collectives, not a
 registry-wide harvesting programme. Calls need no extension, and the report
 lists open calls nobody has answered yet. A call cannot be edited or reopened:
 close it with a reason and post a new one. A recorded adoption cannot be
-withdrawn. Leads in other collectives are not tracked; record them in a call or
+withdrawn, only retired with a reason. Leads in other collectives are not tracked; record them in a call or
 in the Lab.
 `discoveryNotes` connects nominations to conferences, communities and outreach;
 Harvester does not conduct those activities or automatically enrol search results.

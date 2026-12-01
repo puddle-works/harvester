@@ -47,7 +47,13 @@ import {
 export const GlobalArgsSchema = z.object({});
 
 const StageSchema = z.number().int().min(0).max(6);
-const OutcomeSchema = z.enum(["active", "deferred", "declined", "adopted"]);
+const OutcomeSchema = z.enum([
+  "active",
+  "deferred",
+  "declined",
+  "adopted",
+  "retired",
+]);
 const AgreementSchema = z.enum(["collaboration", "adoption"]);
 const PartySchema = z.enum(["platform", "source"]);
 const ConsentSchema = z.object({ by: z.string(), at: z.string() }).nullable()
@@ -486,7 +492,7 @@ export const model = {
     },
     decide: {
       description:
-        "Record a reasoned defer, decline, resume (active), or adoption decision. Adoption requires an inspection and both parties' agreement at stage 5, and records stage 6. No registry writes or ownership transfer.",
+        "Record a reasoned defer, decline, resume (active), adoption or retirement decision. Adoption requires an inspection and both parties' agreement at stage 5, and records stage 6. Retiring ends an adoption and keeps its record. No registry writes or ownership transfer.",
       arguments: z.object({
         extension: z.string(),
         outcome: OutcomeSchema,

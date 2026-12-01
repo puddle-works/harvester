@@ -299,6 +299,48 @@ Deno.test("decide persists a decline and prevents advancement until resumed", as
   );
 });
 
+Deno.test("decide accepts retired, and a retired record keeps its history", async () => {
+  const adopted = {
+    ...newCandidate("@acme/tool"),
+    stage: 6,
+    outcome: "adopted",
+    decisions: [{
+      outcome: "adopted",
+      note: "Both agreed",
+      at: "2026-11-13T09:00:00.000Z",
+    }],
+    credit: "Payments team",
+  };
+  const { context, getWrittenResources } = createModelTestContext({
+    storedResources: { candidates: { candidates: { "@acme/tool": adopted } } },
+  });
+  await model.methods.decide.execute(
+    model.methods.decide.arguments.parse({
+      extension: "@acme/tool",
+      outcome: "retired",
+      note: "Platform stopped offering it",
+    }),
+    context,
+  );
+  const saved = getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  };
+  // A later method must load the retired outcome back.
+  const next = createModelTestContext({
+    storedResources: { candidates: saved },
+  });
+  await model.methods.record.execute(
+    { extension: "@acme/tool", reuseNotes: "Two teams moved off it" },
+    next.context,
+  );
+  const c = (next.getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  }).candidates["@acme/tool"];
+  assertEquals(c.outcome, "retired");
+  assertEquals(c.decisions.map((d) => d.outcome), ["adopted", "retired"]);
+  assertEquals(c.credit, "Payments team");
+});
+
 Deno.test("old stage 6 data retains its evidence without inferring adoption", async () => {
   const legacy = {
     extension: "@acme/tool",

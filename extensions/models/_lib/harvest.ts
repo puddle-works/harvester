@@ -14,7 +14,21 @@
 export type Stage = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 /** A harvesting decision, independent of the activity stage. */
-export type Outcome = "active" | "deferred" | "declined" | "adopted";
+export type Outcome =
+  | "active"
+  | "deferred"
+  | "declined"
+  | "adopted"
+  | "retired";
+
+/** Every outcome, for validation. */
+export const OUTCOMES: readonly Outcome[] = [
+  "active",
+  "deferred",
+  "declined",
+  "adopted",
+  "retired",
+];
 
 /**
  * Node 0: a platform area posts a call for a capability it needs. A call
@@ -306,7 +320,8 @@ export function record(
   now: string = new Date().toISOString(),
 ): Candidate {
   const next = { ...candidate };
-  const settled = candidate.outcome === "adopted";
+  const settled = candidate.outcome === "adopted" ||
+    candidate.outcome === "retired";
   for (const [key, value] of Object.entries(evidence)) {
     if (value === undefined) continue;
     const known = key === "showcase" || key === "inspectionNotes" ||
@@ -630,19 +645,35 @@ export function advance(
   return moved;
 }
 
-/** Defer, decline, resume or adopt without discarding evidence or ownership. */
+/**
+ * Defer, decline, resume, adopt or retire without discarding evidence or
+ * ownership. Retiring ends an adoption: the platform stops offering the
+ * capability, and the record stays.
+ */
 export function decide(
   candidate: Candidate,
   outcome: Outcome,
   note: string,
   now: string = new Date().toISOString(),
 ): Candidate {
-  if (!["active", "deferred", "declined", "adopted"].includes(outcome)) {
+  if (!OUTCOMES.includes(outcome)) {
     throw new Error("Unknown harvesting outcome.");
   }
   if (!note.trim()) throw new Error("A decision needs a reason.");
-  if (candidate.outcome === "adopted") {
-    throw new Error("Keep the adoption agreement; record reuseNotes instead.");
+  if (candidate.outcome === "retired") {
+    throw new Error(
+      "A retired adoption stays as history; what follows it is a new call or candidate.",
+    );
+  }
+  if (candidate.outcome === "adopted" && outcome !== "retired") {
+    throw new Error(
+      "An adoption ends only with outcome=retired and a reason; until then record reuseNotes.",
+    );
+  }
+  if (outcome === "retired" && candidate.outcome !== "adopted") {
+    throw new Error(
+      "Only an adopted capability is retired; before adoption use deferred or declined.",
+    );
   }
   if (outcome === "adopted") {
     if (candidate.outcome !== "active" || candidate.stage < 5) {
@@ -679,10 +710,15 @@ export function flags(candidate: Candidate): string[] {
   const facts = candidate.facts;
   if (facts?.labels.includes(CORE_LABEL) && candidate.outcome !== "adopted") {
     out.push(
-      `Has the '${CORE_LABEL}' label but no explicit adoption is recorded.`,
+      candidate.outcome === "retired"
+        ? `Still has the '${CORE_LABEL}' label after the adoption was retired.`
+        : `Has the '${CORE_LABEL}' label but no explicit adoption is recorded.`,
     );
   }
-  if (candidate.stage === 6 && candidate.outcome !== "adopted") {
+  if (
+    candidate.stage === 6 && candidate.outcome !== "adopted" &&
+    candidate.outcome !== "retired"
+  ) {
     out.push(
       "Legacy stage 6: review the agreement before recording adoption with decide.",
     );

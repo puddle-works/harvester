@@ -444,7 +444,7 @@ Deno.test("a useful capability can be adopted without registry popularity or lab
   assertThrows(
     () => decide(adopted, "active", "restart"),
     Error,
-    "Keep the adoption agreement",
+    "ends only with outcome=retired",
   );
 });
 
@@ -636,4 +636,50 @@ Deno.test("what both parties agreed cannot be rewritten after adoption", () => {
     record(adopted, { reuseNotes: "Two teams use it" }).reuseNotes,
     "Two teams use it",
   );
+});
+
+Deno.test("an adoption can be retired with a reason, keeping its record", () => {
+  assertThrows(
+    () => decide(adoptable(), "retired", "skip"),
+    Error,
+    "Only an adopted capability is retired",
+  );
+  const adopted = decide(adoptable(), "adopted", "Both agreed", T1);
+  assertThrows(() => decide(adopted, "retired", " "), Error, "reason");
+  const retired = decide(
+    adopted,
+    "retired",
+    "Superseded by the registry's own onboarding",
+    T2,
+  );
+  assertEquals(retired.outcome, "retired");
+  assertEquals(retired.stage, 6);
+  assertEquals(retired.decisions.map((d) => d.outcome), ["adopted", "retired"]);
+  assertEquals(retired.credit, adopted.credit);
+  assertEquals(retired.adoptionAgreement, adopted.adoptionAgreement);
+  assertEquals(retired.consents, adopted.consents);
+  assertEquals(retired.history, adopted.history);
+  for (const outcome of ["active", "adopted", "deferred", "retired"] as const) {
+    assertThrows(
+      () => decide(retired, outcome, "again"),
+      Error,
+      "stays as history",
+    );
+  }
+  assertThrows(() => advance(retired, 0, "restart"), Error, "never resets");
+  assertThrows(
+    () => record(retired, { credit: "someone else" }),
+    Error,
+    "kept as agreed",
+  );
+  assertThrows(
+    () => agree(retired, "adoption", "source", "payments team"),
+    Error,
+    "only an active candidate",
+  );
+  assertEquals(flags(retired), []);
+  const labelled = addReading(retired, { ...good, labels: [CORE_LABEL] }, T2);
+  assertEquals(flags(labelled), [
+    `Still has the '${CORE_LABEL}' label after the adoption was retired.`,
+  ]);
 });
