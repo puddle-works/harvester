@@ -1,0 +1,217 @@
+/**
+ * Tests for the supply-side assessment: adoption barriers from registry facts
+ * and review rubrics, and the Capture drafts made from them.
+ *
+ * Run with: make test
+ */
+import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
+import {
+  assess,
+  CAPTURE_INPUTS,
+  latestReview,
+  parseReview,
+  parseSupply,
+  type Review,
+  type SupplyFacts,
+} from "./supply.ts";
+
+const NOW = "2026-12-01T12:00:00.000Z";
+
+function info(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    name: "@pw/tool",
+    latestVersion: "2026.11.20.1",
+    labels: ["obsidian"],
+    license: "MIT",
+    repository: "https://github.com/pw/tool",
+    repositoryVerified: true,
+    score: { percentage: 100, grade: "A" },
+    pullCount: 12,
+    updatedAt: "2026-11-20T10:00:00.000Z",
+    deprecatedAt: null,
+    deprecationReason: null,
+    yankedAt: null,
+    ...over,
+  };
+}
+
+function review(
+  version: string,
+  reviewedAt: string,
+  verdicts: Record<string, string> = {},
+): Review {
+  return parseReview({
+    extension: "@pw/tool",
+    version,
+    reviewedAt,
+    dimensions: [
+      { id: "credentials-secrets", verdict: "pass", note: "ok" },
+      ...Object.entries(verdicts).map(([id, verdict]) => ({
+        id,
+        verdict,
+        note: `${id} note`,
+      })),
+    ],
+  });
+}
+
+const clean: SupplyFacts = parseSupply(info());
+
+Deno.test("an extension with every fact in order has no barriers and no draft", () => {
+  const a = assess(
+    clean,
+    [review("2026.11.20.1", "2026-11-20T11:00:00Z")],
+    NOW,
+  );
+  assertEquals(a.barriers, []);
+  assertEquals(a.draft, null);
+  assertEquals(a.review?.version, "2026.11.20.1");
+});
+
+Deno.test("registry gaps become barriers, each saying why it stops adoption", () => {
+  const facts = parseSupply(info({
+    license: null,
+    repositoryVerified: false,
+    labels: [],
+    score: { percentage: 68 },
+  }));
+  const a = assess(
+    facts,
+    [review("2026.11.20.1", "2026-11-20T11:00:00Z")],
+    NOW,
+  );
+  assertEquals(a.barriers.map((b) => b.key), [
+    "licence",
+    "repository-unverified",
+    "score",
+    "labels",
+  ]);
+  assert(a.barriers.every((b) => b.text.length > 20));
+});
+
+Deno.test("a missing repository is one barrier, not also an unverified one", () => {
+  const a = assess(
+    parseSupply(info({ repository: null, repositoryVerified: null })),
+    null,
+    NOW,
+  );
+  assertEquals(a.barriers.map((b) => b.key), [
+    "repository-missing",
+    "review-missing",
+  ]);
+});
+
+Deno.test("an extension not updated for 180 days is stale; 179 days is not", () => {
+  const at = (days: number) =>
+    new Date(Date.parse(NOW) - days * 86_400_000).toISOString();
+  const keys = (days: number) =>
+    assess(
+      parseSupply(info({ updatedAt: at(days) })),
+      [review("2026.11.20.1", "2026-11-20T11:00:00Z")],
+      NOW,
+    ).barriers.map((b) => b.key);
+  assertEquals(keys(179), []);
+  assertEquals(keys(180), ["stale"]);
+});
+
+Deno.test("deprecated and yanked extensions say so with the registry's reason", () => {
+  const a = assess(
+    parseSupply(info({
+      deprecatedAt: "2026-11-25T00:00:00Z",
+      deprecationReason: "Use @pw/next",
+    })),
+    [review("2026.11.20.1", "2026-11-20T11:00:00Z")],
+    NOW,
+  );
+  assertEquals(a.barriers.map((b) => b.key), ["deprecated"]);
+  assert(a.barriers[0].text.includes("Use @pw/next"));
+});
+
+Deno.test("the review that counts is the latest one of the published version", () => {
+  const reviews = [
+    review("2026.11.20.1", "2026-11-20T11:00:00Z", {
+      "api-contracts": "issue",
+    }),
+    review("2026.11.20.1", "2026-11-21T09:00:00Z"),
+    review("2026.11.10.1", "2026-11-22T09:00:00Z", { "data-access": "fail" }),
+  ];
+  assertEquals(
+    latestReview(reviews, "2026.11.20.1")?.reviewedAt,
+    "2026-11-21T09:00:00Z",
+  );
+  assertEquals(assess(clean, reviews, NOW).barriers, []);
+});
+
+Deno.test("issues and failures in the published version's review are barriers; na is not", () => {
+  const a = assess(clean, [
+    review("2026.11.20.1", "2026-11-20T11:00:00Z", {
+      "api-contracts": "issue",
+      "data-access": "fail",
+      "crud-completeness": "na",
+    }),
+  ], NOW);
+  assertEquals(a.barriers.map((b) => b.key), ["review-issues"]);
+  assert(a.barriers[0].text.includes("api-contracts"));
+  assert(a.barriers[0].text.includes("data-access"));
+  assert(!a.barriers[0].text.includes("crud-completeness"));
+});
+
+Deno.test("a review of another version does not cover the published one", () => {
+  // Reviewed after release, but of a version not yet published.
+  const ahead = assess(
+    clean,
+    [review("2026.11.25.1", "2026-11-25T09:00:00Z")],
+    NOW,
+  );
+  assertEquals(ahead.barriers.map((b) => b.key), ["review-outdated"]);
+  assert(ahead.barriers[0].text.includes("2026.11.20.1"));
+  assert(ahead.barriers[0].text.includes("2026.11.25.1"));
+  assertEquals(ahead.review, null);
+});
+
+Deno.test("no review files and an unreadable repository read differently", () => {
+  assertEquals(assess(clean, [], NOW).barriers[0].text.includes("no "), true);
+  const unreadable = assess(clean, null, NOW).barriers;
+  assertEquals(unreadable.map((b) => b.key), ["review-missing"]);
+  assert(unreadable[0].text.includes("could not be read"));
+});
+
+Deno.test("parseReview refuses a file without a version or dimensions", () => {
+  assertThrows(() => parseReview({ dimensions: [] }), Error, "version");
+  assertThrows(
+    () => parseReview({ version: "1", reviewedAt: "x" }),
+    Error,
+    "dimensions",
+  );
+});
+
+Deno.test("a draft takes exactly the inputs @puddleworks/capture-log-request accepts", () => {
+  const facts = parseSupply(info({ license: null }));
+  const a = assess(facts, [], NOW);
+  const draft = a.draft!;
+  for (const key of Object.keys(draft)) {
+    assert(CAPTURE_INPUTS.includes(key as never), `unexpected input ${key}`);
+  }
+  for (const key of ["title", "description", "sourceRef"] as const) {
+    assert(draft[key].trim().length > 0, `${key} is required`);
+  }
+  assert(draft.title.length <= 200);
+  assert(draft.title.includes("@pw/tool"));
+  assert(draft.description.includes("licence"));
+  assert(draft.description.includes("review"));
+  assertEquals(draft.candidateExtensions, []);
+});
+
+Deno.test("a draft's sourceRef is stable for one version and new for the next", () => {
+  const facts = parseSupply(info({ license: null }));
+  const one = assess(facts, [], NOW).draft!.sourceRef;
+  assertEquals(
+    assess(facts, [], "2026-12-08T12:00:00.000Z").draft!.sourceRef,
+    one,
+  );
+  const next = parseSupply(
+    info({ license: null, latestVersion: "2026.12.01.1" }),
+  );
+  assert(assess(next, [], NOW).draft!.sourceRef !== one);
+  assertEquals(one, "harvester-supply:@pw/tool@2026.11.20.1");
+});

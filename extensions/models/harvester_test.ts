@@ -5,7 +5,7 @@
  */
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { createModelTestContext } from "jsr:@swamp-club/swamp-testing@0.20261030.68";
-import { model, type RegistryPort } from "./harvester.ts";
+import { model, type RegistryPort, type SupplySource } from "./harvester.ts";
 import {
   addReading,
   type Candidate,
@@ -622,4 +622,70 @@ Deno.test("the README pulls the extension before creating the model", async () =
   const pull = readme.indexOf("swamp extension pull @puddleworks/harvester");
   assert(pull !== -1, "README never pulls the extension");
   assert(pull < readme.indexOf("swamp model create"));
+});
+
+Deno.test("assessSupply assesses only your own collectives and logs nothing to Capture", async () => {
+  const asked: string[] = [];
+  const supply: SupplySource = {
+    info: (name) => {
+      asked.push(name);
+      if (name === "@acme/broken") return Promise.reject(new Error("gone"));
+      return Promise.resolve({
+        name,
+        latestVersion: "1.0.0",
+        labels: name === "@acme/tool" ? ["x"] : [],
+        license: "MIT",
+        repository: `https://github.com/acme/${name.slice(6)}`,
+        repositoryVerified: true,
+        score: { percentage: 100 },
+        pullCount: 3,
+        updatedAt: "2026-11-20T00:00:00Z",
+      });
+    },
+    reviews: (repo) =>
+      Promise.resolve(
+        repo.endsWith("/tool")
+          ? [{ version: "1.0.0", reviewedAt: "2026-11-20", dimensions: [] }]
+          : [],
+      ),
+  };
+  const reg: RegistryPort = {
+    ...registry(),
+    list: () =>
+      Promise.resolve([
+        "@acme/tool",
+        "@acme/bare",
+        "@acme/broken",
+        "@acme-extra/lookalike",
+      ]),
+  };
+  const { context, getWrittenResources, getWrittenFiles } =
+    createModelTestContext();
+  await model.methods.assessSupply.execute(
+    { _registry: reg, _supply: supply },
+    context,
+  );
+  assertEquals(asked.sort(), ["@acme/bare", "@acme/broken", "@acme/tool"]);
+  const written = getWrittenResources();
+  assertEquals(written.map((w) => w.specName), ["supply"]);
+  const data = written[0].data as unknown as {
+    assessments: {
+      extension: string;
+      barriers: { key: string }[];
+      draft: unknown;
+    }[];
+    unreadable: string[];
+  };
+  const by = Object.fromEntries(data.assessments.map((a) => [a.extension, a]));
+  assertEquals(by["@acme/tool"].barriers, []);
+  assertEquals(by["@acme/tool"].draft, null);
+  assertEquals(by["@acme/bare"].barriers.map((b) => b.key), [
+    "labels",
+    "review-missing",
+  ]);
+  assertEquals(data.unreadable, ["@acme/broken"]);
+  const md = getWrittenFiles().find((f) => f.specName === "supplyReport");
+  assert(md?.text?.includes("sourceRef: harvester-supply:@acme/bare@1.0.0"));
+  assert(md?.text?.includes("@acme/broken could not be read"));
+  assert(!md?.text?.includes("@acme-extra"));
 });

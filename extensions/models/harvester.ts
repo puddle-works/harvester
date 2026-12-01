@@ -38,6 +38,14 @@ import {
   type Stage,
 } from "./_lib/harvest.ts";
 import {
+  assess,
+  type Assessment,
+  parseReview,
+  parseSupply,
+  renderSupply,
+  type Review,
+} from "./_lib/supply.ts";
+import {
   type CollectiveInventory,
   renderReport,
   renderReportHtml,
@@ -201,6 +209,57 @@ export const swampRegistry: RegistryPort = {
   },
 };
 
+/** Where the supply-side assessment reads its facts. Tests pass a stub. */
+export interface SupplySource {
+  /** The raw `swamp extension info --json` output. */
+  info(extension: string): Promise<Record<string, unknown>>;
+  /** The repository's review rubrics; null when they cannot be read. */
+  reviews(repository: string): Promise<Record<string, unknown>[] | null>;
+}
+
+const GITHUB = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+
+/** The registry through the swamp CLI; review files from public GitHub. */
+export const swampSupply: SupplySource = {
+  info: (extension) => swampJson(["extension", "info", extension]),
+  reviews: async (repository) => {
+    const match = GITHUB.exec(repository);
+    if (!match) return null;
+    const [, owner, repo] = match;
+    const listing = await fetch(
+      `https://api.github.com/repos/${owner}/${repo}/contents/swamp-extension-review`,
+      { headers: { accept: "application/vnd.github+json" } },
+    );
+    if (listing.status === 404) {
+      await listing.body?.cancel();
+      // A missing folder and a private repository look the same here.
+      const exists = await fetch(
+        `https://api.github.com/repos/${owner}/${repo}`,
+      );
+      await exists.body?.cancel();
+      return exists.ok ? [] : null;
+    }
+    if (!listing.ok) {
+      await listing.body?.cancel();
+      return null;
+    }
+    const entries = z.array(
+      z.object({ name: z.string(), download_url: z.string().nullable() }),
+    ).parse(await listing.json());
+    const out: Record<string, unknown>[] = [];
+    for (const entry of entries) {
+      if (!entry.name.endsWith(".json") || !entry.download_url) continue;
+      const file = await fetch(entry.download_url);
+      if (!file.ok) {
+        await file.body?.cancel();
+        return null;
+      }
+      out.push(await file.json());
+    }
+    return out;
+  },
+};
+
 interface Ctx {
   readResource?: (name: string) => Promise<Record<string, unknown> | null>;
   writeResource: (
@@ -242,6 +301,31 @@ function tracked(store: Store, extension: string): Candidate {
 }
 
 const Registry = z.any().optional().describe("Test hook: a registry stub.");
+const Supply = z.any().optional().describe("Test hook: a supply source stub.");
+
+const BarrierSchema = z.object({ key: z.string(), text: z.string() });
+const SupplySchema = z.object({
+  takenAt: z.string(),
+  collectives: z.array(z.string()),
+  unreadable: z.array(z.string()),
+  assessments: z.array(z.object({
+    extension: z.string(),
+    version: z.string().nullable(),
+    review: z.object({
+      version: z.string(),
+      reviewedAt: z.string(),
+      issues: z.array(z.string()),
+    }).nullable(),
+    barriers: z.array(BarrierSchema),
+    draft: z.object({
+      title: z.string(),
+      description: z.string(),
+      currentProcess: z.string(),
+      candidateExtensions: z.array(z.string()),
+      sourceRef: z.string(),
+    }).nullable(),
+  })),
+});
 
 /** The model type. */
 export const model = {
@@ -285,10 +369,24 @@ export const model = {
       // History lives inside the document, but keep many versions anyway.
       garbageCollection: 200,
     },
+    supply: {
+      description:
+        "The latest supply-side assessment: adoption barriers per extension in your own collectives, and draft Capture requests. Never logged anywhere.",
+      schema: SupplySchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 52,
+    },
   },
   files: {
     report: {
       description: "The weekly stage report.",
+      contentType: "text/markdown",
+      lifetime: "infinite" as const,
+      garbageCollection: 52,
+    },
+    supplyReport: {
+      description:
+        "The supply-side assessment as markdown: barriers per extension, then the draft requests.",
       contentType: "text/markdown",
       lifetime: "infinite" as const,
       garbageCollection: 52,
@@ -590,6 +688,83 @@ export const model = {
           to: args.to,
         });
         return save(context, state);
+      },
+    },
+    assessSupply: {
+      description:
+        "Assess every extension in your own collectives for adoption barriers, from the registry entry and the repository's swamp-extension-review files, and draft one @puddleworks/capture-log-request input per extension with barriers. Logs nothing in Capture, tracks nothing and changes no extension.",
+      arguments: z.object({ _registry: Registry, _supply: Supply }),
+      execute: async (
+        args: { _registry?: RegistryPort; _supply?: SupplySource },
+        context: Ctx,
+      ) => {
+        const reg = args._registry ?? swampRegistry;
+        const source = args._supply ?? swampSupply;
+        const who = await reg.whoami();
+        const collectives = [
+          ...new Set(who.collectives.map((c) => c.toLowerCase())),
+        ];
+        const names: string[] = [];
+        for (const collective of collectives) {
+          // Scope locally too; do not trust a search result's prefix match.
+          names.push(
+            ...(await reg.list(collective)).filter((name) =>
+              name.toLowerCase().startsWith(`@${collective}/`)
+            ),
+          );
+        }
+        const now = new Date().toISOString();
+        const assessments: Assessment[] = [];
+        const unreadable: string[] = [];
+        for (const name of [...new Set(names)].sort()) {
+          try {
+            const facts = parseSupply(await source.info(name));
+            let reviews: Review[] | null = null;
+            if (facts.repository) {
+              try {
+                reviews = (await source.reviews(facts.repository))
+                  ?.map(parseReview) ?? null;
+              } catch (error) {
+                context.logger.warn("Could not read reviews for {e}: {error}", {
+                  e: name,
+                  error: error instanceof Error ? error.message : String(error),
+                });
+              }
+            }
+            assessments.push(assess(facts, reviews, now));
+          } catch (error) {
+            // One unreadable extension must not lose the others.
+            unreadable.push(name);
+            context.logger.warn("Could not read {e}: {error}", {
+              e: name,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+        const markdown = renderSupply(
+          assessments,
+          unreadable,
+          now,
+          collectives,
+        );
+        const stored = SupplySchema.parse({
+          takenAt: now,
+          collectives,
+          unreadable,
+          assessments,
+        });
+        const data = await context.writeResource("supply", "supply", stored);
+        const file = await context.createFileWriter("supplyReport", "supply")
+          .writeText(markdown);
+        context.logger.info(
+          "Assessed {n} extension(s): {drafts} draft request(s), {failed} unreadable",
+          {
+            n: assessments.length,
+            drafts: assessments.filter((a) => a.draft).length,
+            failed: unreadable.length,
+          },
+        );
+        return { dataHandles: [data, file] };
       },
     },
     report: {

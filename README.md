@@ -112,9 +112,10 @@ username, so its own collective is used.
 
 Harvester reads the registry by running `swamp auth whoami` and
 `swamp extension info` as subprocesses, so `swamp` must be on your `PATH`.
-`report` also runs `swamp extension search --collective <own-collective>`:
-one listing per collective, with pages of 100 when needed, not an info request
-per untracked extension. Those are the only commands it runs. Tracked extension
+`report` and `assessSupply` also run `swamp extension search --collective
+<own-collective>`: one listing per collective, with pages of 100 when needed.
+`assessSupply` then runs `swamp extension info` once per listed extension and
+reads review files from GitHub (below). Those are the only commands it runs. Tracked extension
 names must match `@collective/name` before they are passed to one.
 
 Pull the extension and create its model once:
@@ -188,6 +189,37 @@ DENO=$(swamp doctor extensions --json | jq -r '.denoPath')
 ```
 
 The server listens on port 8000 by default; set `PORT` to change it.
+
+## Supply-side assessment
+
+`assessSupply` checks every extension in your own collectives for things that
+may stop another team adopting it. It uses only facts that already exist:
+
+- the registry entry: licence, linked and verified repository, quality score,
+  labels, last update (180 days or more counts as stale), deprecation and yanks;
+- the repository's `swamp-extension-review/*.json` rubrics: whether the
+  published version was reviewed, and any `issue` or `fail` verdicts in its
+  latest review. `na` is not a barrier.
+
+```sh
+swamp model method run harvester assessSupply
+```
+
+It writes the `supply` resource (barriers per extension) and a markdown file
+(`supplyReport`, instance `supply`). For each extension with barriers it drafts
+the inputs of `@puddleworks/capture-log-request` (title, description,
+currentProcess, candidateExtensions and sourceRef). The sourceRef is
+`harvester-supply:<extension>@<version>`, so logging the same draft twice gives
+one request, and a new version gets a new one. **It logs nothing**: review the
+drafts and log the ones you want in Capture yourself. It tracks nothing,
+changes no extension and contacts no one.
+
+Review rubrics are read from public GitHub: one contents listing per repository
+from `api.github.com`, and each JSON file from its download URL. Private
+repositories and repositories outside GitHub read as "could not be read", which
+is itself what another team would find. Unauthenticated GitHub allows 60
+listings an hour, enough for a collective of about 25 extensions. MARSH records
+are not read yet (see ADR 0002).
 
 ## Reaching an owner
 
