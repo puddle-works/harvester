@@ -668,6 +668,9 @@ Deno.test("assessSupply assesses only your own collectives and logs nothing to C
   assertEquals(asked.sort(), ["@acme/bare", "@acme/broken", "@acme/tool"]);
   const written = getWrittenResources();
   assertEquals(written.map((w) => w.specName), ["supply"]);
+  // swamp refuses two outputs with one instance name in a run.
+  const names = [...written, ...getWrittenFiles()].map((w) => w.name);
+  assertEquals(new Set(names).size, names.length, names.join(", "));
   const data = written[0].data as unknown as {
     assessments: {
       extension: string;

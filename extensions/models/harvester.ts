@@ -399,7 +399,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.11.13.1",
+  version: "2026.12.01.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -427,6 +427,12 @@ export const model = {
       toVersion: "2026.11.13.1",
       description:
         "Adds the collective harvesting wave and untracked inventory. Stored evidence is unchanged. HTML reports now use the distinct weekly-html instance name.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.01.1",
+      description:
+        "Adds the platform's inspection, each party's own agreement to a trial and to adoption, retiring an adoption, and the supply-side assessment (assessSupply). Stored records load with no inspection and nobody's agreement; old agreement text is kept as terms, not read as consent.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -833,7 +839,7 @@ export const model = {
           assessments,
         });
         const data = await context.writeResource("supply", "supply", stored);
-        const file = await context.createFileWriter("supplyReport", "supply")
+        const file = await context.createFileWriter("supplyReport", "supply-md")
           .writeText(markdown);
         context.logger.info(
           "Assessed {n} extension(s): {drafts} draft request(s), {failed} unreadable",

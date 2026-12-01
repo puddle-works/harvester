@@ -207,7 +207,7 @@ swamp model method run harvester assessSupply
 ```
 
 It writes the `supply` resource (barriers per extension) and a markdown file
-(`supplyReport`, instance `supply`). For each extension with barriers it drafts
+(`supplyReport`, instance `supply-md`). For each extension with barriers it drafts
 the inputs of `@puddleworks/capture-log-request` (title, description,
 currentProcess, candidateExtensions and sourceRef). The sourceRef is
 `harvester-supply:<extension>@<version>`, so logging the same draft twice gives

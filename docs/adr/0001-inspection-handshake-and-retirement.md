@@ -44,4 +44,6 @@ a version bump.
 Stored records load unchanged: no inspection, nobody's agreement. Old agreement
 text becomes the terms and is not read as consent, so a trial or adoption in
 progress needs `inspectionNotes` and each party's `agree` before it moves on.
-The extension version is unchanged until it is next reviewed and released.
+These changes ship in version 2026.12.01.1, together with the supply-side
+assessment (ADR 0002). That version is prepared and reviewed but not
+published.
