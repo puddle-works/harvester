@@ -681,12 +681,29 @@ export const model = {
         if (store[args.extension]) {
           throw new Error(`${args.extension} is already tracked.`);
         }
-        // A missing call or adopting team is refused by answerCall or
-        // newCandidate below.
-        const adoptingTeam = args.adoptingTeam ??
-          (args.call !== undefined && Object.hasOwn(state.calls, args.call)
-            ? state.calls[args.call].platform
-            : "");
+        let adoptingTeam = args.adoptingTeam ?? "";
+        if (args.call !== undefined) {
+          const call = Object.hasOwn(state.calls, args.call)
+            ? state.calls[args.call]
+            : undefined;
+          if (!call) {
+            throw new Error(
+              `No call '${args.call}'. Open it with 'call' first.`,
+            );
+          }
+          // The call's platform is the adopting team; a different name would
+          // put the call under one platform and the adoption under another.
+          if (
+            args.adoptingTeam !== undefined &&
+            args.adoptingTeam.trim().toLowerCase() !==
+              call.platform.toLowerCase()
+          ) {
+            throw new Error(
+              `Call '${call.id}' was posted by ${call.platform}, so ${call.platform} is the adopting team, not ${args.adoptingTeam.trim()}.`,
+            );
+          }
+          adoptingTeam = call.platform;
+        }
         let candidate = newCandidate(
           args.extension,
           args.stage as Stage,

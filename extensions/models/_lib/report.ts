@@ -36,9 +36,9 @@ function inventoryNote(inventory?: CollectiveInventory): string {
     return "Collective inventory unavailable. Only tracked extensions are shown; the untracked count is unknown.";
   }
   return inventory.collectives.length
-    ? `Own collectives only: ${
+    ? `Untracked listing from your own collectives: ${
       inventory.collectives.map((c) => `@${c}`).join(", ")
-    }. Registry listing plus tracked records; no stages inferred from registry metadata.`
+    }. Tracked records with named teams are shown from any collective; no stages inferred from registry metadata.`
     : "This identity has no collectives. No registry extensions are included.";
 }
 

@@ -21,9 +21,12 @@ nothing stopped one team tracking its own work as a harvest.
 ## Decision
 
 - The loop is the frame; Skelton's stages sit inside it. Discover is stages 0
-  and 1. Assess is stage 2 plus the platform's inspection. Improve happens
-  inside stage 5, the trial. Distribute is stage 3 plus the offering. Adopt is
-  stages 4 to 6. Stage 6 leading back to 0 is the loop continuing.
+  and 1 (call for capabilities, candidate). Assess is stage 2 (value
+  proposition) plus the platform's inspection. Improve happens inside stage 5,
+  the trial. Distribute is stage 3 (showcase) plus the offering. Adopt is
+  stages 4 to 6. The loop continues when new needs become a new call at stage
+  0; the adopted record stays at stage 6, and linking the two is left for a
+  later decision.
 - An organisation grows into Harvester in four steps: one team with Capture and
   Factory, where Harvester is invisible; several teams, who need a read-only
   view of what exists, which is Search's job; a second team wanting something,
@@ -36,7 +39,8 @@ nothing stopped one team tracking its own work as a harvest.
 
 ## Consequences
 
-- `track` needs `sourceTeam`, and `adoptingTeam` or `call`. Scripts that called
+- `track` needs `sourceTeam`, and `adoptingTeam` or `call`. Given both, the
+  adopting team must be the call's platform. Scripts that called
   it with only `extension` and `stage` now fail with a message naming the
   missing input.
 - Records made before this change load with no teams and report "Teams not

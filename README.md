@@ -21,13 +21,14 @@ Adopt**. Skelton's stages sit inside it:
 | Loop step | Skelton's stages in Harvester |
 | --- | --- |
 | Discover | 0 Call for capabilities and 1 Candidate |
-| Assess | 2 Showcase, plus the platform's inspection |
-| Improve | inside 5 Collaborate: the trial feedback and resulting changes |
-| Distribute | 3 Negotiation, plus the offering the platform runs |
-| Adopt | 4 to 6: stewardship, the trial and the adoption decision |
+| Assess | 2 Value proposition, plus the platform's inspection |
+| Improve | inside 5 Collaboration: the trial feedback and resulting changes |
+| Distribute | 3 Showcase, plus the offering the platform runs |
+| Adopt | 4 Stewardship to 6: the trial and the adoption decision |
 
-When a team adopts something, its new needs start the next Discover: stage 6
-leads back to stage 0.
+The loop then starts again: an adopting team's new needs become a new call at
+stage 0. The adopted record itself stays at stage 6; Harvester does not yet link
+the new call to the adoption that led to it.
 
 Harvester is for when one team builds something and a different team adopts
 it. It is not for a team of one: with only one team there is nobody to harvest
@@ -138,7 +139,8 @@ last one.
 team's. It only reads the registry entry, to check the name exists; it never
 changes, contacts or publishes anything. Name the team that built it
 (`sourceTeam`) and the team adopting it (`adoptingTeam`), or the open call it
-answers (`call`), whose platform is then the adopting team. The same team on
+answers (`call`), whose platform is then the adopting team; given both, they
+must match. The same team on
 both sides is refused: that isn't a harvest.
 
 `report` and `assessSupply` read your username and collectives with

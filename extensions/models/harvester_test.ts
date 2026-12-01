@@ -201,6 +201,65 @@ Deno.test("track needs the adopting team or the call it answers", async () => {
   );
 });
 
+Deno.test("track names a missing call, and refuses an adopting team that isn't the call's platform", async () => {
+  const call = openCall(
+    {},
+    "fast-onboarding",
+    "Onboard in a day",
+    "Developer platform",
+  );
+  const stored = () =>
+    createModelTestContext({
+      storedResources: {
+        candidates: { candidates: {}, calls: { [call.id]: call } },
+      },
+    });
+  await assertRejects(
+    () =>
+      model.methods.track.execute(
+        {
+          extension: "@acme/tool",
+          stage: 0,
+          sourceTeam: "Payments",
+          call: "nope",
+          _registry: registry(),
+        },
+        stored().context,
+      ),
+    Error,
+    "No call 'nope'",
+  );
+  await assertRejects(
+    () =>
+      model.methods.track.execute(
+        {
+          extension: "@acme/tool",
+          stage: 0,
+          sourceTeam: "Payments",
+          adoptingTeam: "Search",
+          call: "fast-onboarding",
+          _registry: registry(),
+        },
+        stored().context,
+      ),
+    Error,
+    "Developer platform",
+  );
+  const same = stored();
+  await model.methods.track.execute(
+    {
+      extension: "@acme/tool",
+      stage: 0,
+      sourceTeam: "Payments",
+      adoptingTeam: " developer PLATFORM ",
+      call: "fast-onboarding",
+      _registry: registry(),
+    },
+    same.context,
+  );
+  assertEquals(same.getWrittenResources().length, 1);
+});
+
 Deno.test("track refuses a duplicate", async () => {
   const { context } = createModelTestContext({
     storedResources: {
@@ -745,6 +804,12 @@ Deno.test("report shows another team's tracked extension with its teams, but not
     assert(file.text?.includes("Teams not named"));
     assert(!file.text?.includes("@left/private"));
     assert(!file.text?.includes("@other/tool, untracked"));
+  }
+  for (const file of getWrittenFiles()) {
+    assert(
+      file.text?.includes("Untracked listing from your own collectives: @acme"),
+    );
+    assert(!file.text?.includes("Own collectives only"));
   }
   assert(getWrittenFiles()[0].text?.includes("Not yet tracked (1)"));
 });
