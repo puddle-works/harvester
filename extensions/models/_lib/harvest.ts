@@ -116,6 +116,10 @@ export interface Move {
 /** Everything tracked about one extension. */
 export interface Candidate {
   extension: string;
+  /** The team that built it; null on records made before teams were named. */
+  sourceTeam: string | null;
+  /** The team adopting it; null on records made before teams were named. */
+  adoptingTeam: string | null;
   stage: Stage;
   /** Historical cycle number; retained for existing records. */
   cycle: number;
@@ -192,19 +196,30 @@ export function collectiveOf(extension: string): string {
   return match[1].toLowerCase();
 }
 
-/** Refuse an extension outside the runner's own collectives. */
-export function assertOwnCollective(
-  extension: string,
-  collectives: string[],
-): void {
-  const collective = collectiveOf(extension);
-  if (!collectives.map((c) => c.toLowerCase()).includes(collective)) {
+/**
+ * The two sides of a harvest: the team that built the extension and the team
+ * adopting it. One team on both sides is not a harvest.
+ */
+export interface Teams {
+  sourceTeam: string;
+  adoptingTeam: string;
+}
+
+function checkTeams(teams: Teams): Teams {
+  const sourceTeam = teams.sourceTeam.trim();
+  const adoptingTeam = teams.adoptingTeam.trim();
+  if (!sourceTeam) throw new Error("Name the team that built it (sourceTeam).");
+  if (!adoptingTeam) {
     throw new Error(
-      `@${collective} is not one of your collectives (${
-        collectives.map((c) => `@${c}`).join(", ") || "none"
-      }), so ${extension} cannot be tracked.`,
+      "Name the team adopting it (adoptingTeam), or the open call it answers (call).",
     );
   }
+  if (sourceTeam.toLowerCase() === adoptingTeam.toLowerCase()) {
+    throw new Error(
+      `${sourceTeam} is on both sides, so this isn't a harvest: Harvester tracks an extension one team built and another team adopts.`,
+    );
+  }
+  return { sourceTeam, adoptingTeam };
 }
 
 /** Nobody has agreed to anything yet. */
@@ -215,18 +230,25 @@ export function noConsents(): Record<Agreement, Handshake> {
   };
 }
 
-/** Start tracking an extension at stage 0 or 1. */
+/**
+ * Start tracking an extension at stage 0 or 1. `track` always names the
+ * teams; records made before teams were named have none.
+ */
 export function newCandidate(
   extension: string,
   stage: Stage = 1,
   now: string = new Date().toISOString(),
+  teams?: Teams,
 ): Candidate {
   collectiveOf(extension);
   if (stage !== 0 && stage !== 1) {
     throw new Error("Tracking starts at stage 0 or 1.");
   }
+  const named = teams ? checkTeams(teams) : null;
   return {
     extension,
+    sourceTeam: named?.sourceTeam ?? null,
+    adoptingTeam: named?.adoptingTeam ?? null,
     stage,
     cycle: 1,
     outcome: "active",

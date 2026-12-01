@@ -11,7 +11,6 @@ import {
   agree,
   type Agreement,
   answerCall,
-  assertOwnCollective,
   blockers,
   type Candidate,
   closeCall,
@@ -370,12 +369,29 @@ Deno.test("parseWhoami accepts a collective token, which has no username", () =>
   );
 });
 
-Deno.test("only extensions in the runner's own collectives may be tracked", () => {
-  assertOwnCollective("@acme/tool", ["acme"]);
+Deno.test("a new candidate names two different teams, or none for old callers", () => {
+  const c = newCandidate("@a/b", 1, T0, {
+    sourceTeam: " Payments ",
+    adoptingTeam: "Developer platform",
+  });
+  assertEquals([c.sourceTeam, c.adoptingTeam], [
+    "Payments",
+    "Developer platform",
+  ]);
+  assertEquals(newCandidate("@a/b", 1, T0).sourceTeam, null);
   assertThrows(
-    () => assertOwnCollective("@other/tool", ["acme"]),
+    () =>
+      newCandidate("@a/b", 1, T0, {
+        sourceTeam: "PAYMENTS",
+        adoptingTeam: "payments",
+      }),
     Error,
-    "@other",
+    "this isn't a harvest",
+  );
+  assertThrows(
+    () => newCandidate("@a/b", 1, T0, { sourceTeam: " ", adoptingTeam: "B" }),
+    Error,
+    "sourceTeam",
   );
 });
 

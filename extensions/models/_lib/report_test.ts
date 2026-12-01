@@ -224,6 +224,30 @@ Deno.test("reports show what the platform inspected, escaped in HTML", () => {
   assert(!html.includes("<MIT>"));
 });
 
+Deno.test("reports name the source and adopting teams, or say they are not named", () => {
+  const named = {
+    ...newCandidate("@a/tool", 1, T0),
+    sourceTeam: "Payments <core>",
+    adoptingTeam: "Developer platform",
+  };
+  const old = newCandidate("@a/old", 1, T0);
+  const md = renderReport([named, old], T0);
+  assert(
+    md.includes(
+      "Source team: Payments <core>. Adopting team: Developer platform.",
+    ),
+  );
+  assert(md.includes("Teams not named."));
+  const html = renderReportHtml([named, old], T0);
+  assert(
+    html.includes(
+      "Source team: Payments &lt;core&gt;. Adopting team: Developer platform.",
+    ),
+  );
+  assert(!html.includes("<core>"));
+  assert(html.includes("Teams not named."));
+});
+
 Deno.test("reports show each party's agreement and the credit", () => {
   let c = record({ ...newCandidate("@a/tool", 1, T0), stage: 4 }, {
     collaborationAgreement: "Two-team trial",

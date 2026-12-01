@@ -222,7 +222,7 @@ export function renderReport(
     out.push(
       `## ${c.extension}`,
       ``,
-      `Platform: ${c.platform ?? "none named"}. Steward: ${
+      `${teams(c)} Platform: ${c.platform ?? "none named"}. Steward: ${
         c.steward ?? "none named"
       }.`,
       ``,
@@ -235,6 +235,13 @@ export function renderReport(
     out.push("");
   }
   return out.join("\n");
+}
+
+/** Who built it and who is adopting it, or that older records name neither. */
+function teams(c: Candidate): string {
+  return c.sourceTeam === null || c.adoptingTeam === null
+    ? "Teams not named."
+    : `Source team: ${c.sourceTeam}. Adopting team: ${c.adoptingTeam}.`;
 }
 
 function escapeHtml(text: string): string {
@@ -508,7 +515,7 @@ function renderWave(candidates: Candidate[], calls: CapabilityCall[]): string {
         </svg><ol class="stages">${stages}</ol></div>
       </div>
     </div>
-    <p class="wave-caption">After Matthew Skelton’s harvesting diagram (Conflux 2024). The team and platform bands are the diagram’s context only: Harvester does not record which team or platform an extension belongs to. Select an extension or call for its evidence below. Deferred and declined extensions stay at their recorded stage; adoption is optional. New discovery does not reset an adopted extension.</p>
+    <p class="wave-caption">After Matthew Skelton’s harvesting diagram (Conflux 2024). The team and platform bands are the diagram’s context only: Harvester records the team that built each extension and the team adopting it, not where they sit on the diagram. Select an extension or call for its evidence below. Deferred and declined extensions stay at their recorded stage; adoption is optional. New discovery does not reset an adopted extension.</p>
   </section>`;
 }
 
@@ -560,7 +567,7 @@ export function renderReportHtml(
       state.ready ? "ready" : state.label === "Waiting" ? "waiting" : "settled"
     }">${state.label}</span></div>` +
       `<div class="track">${track}</div>` +
-      `<div class="state">${state.message} Platform: ${
+      `<div class="state">${state.message} ${escapeHtml(teams(c))} Platform: ${
         escapeHtml(c.platform ?? "none named")
       }. Steward: ${escapeHtml(c.steward ?? "none named")}.</div>${
         c.callId

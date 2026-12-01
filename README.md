@@ -13,6 +13,35 @@ independent choice to use it at 56:36, and active knowledge diffusion at 1:00:55
 The evidence fields below are this implementation's way of recording those
 activities, not a checklist prescribed by Skelton.
 
+## Where Harvester fits
+
+Puddle Works runs one loop: **Discover → Assess → Improve → Distribute →
+Adopt**. Skelton's stages sit inside it:
+
+| Loop step | Skelton's stages in Harvester |
+| --- | --- |
+| Discover | 0 Call for capabilities and 1 Candidate |
+| Assess | 2 Showcase, plus the platform's inspection |
+| Improve | inside 5 Collaborate: the trial feedback and resulting changes |
+| Distribute | 3 Negotiation, plus the offering the platform runs |
+| Adopt | 4 to 6: stewardship, the trial and the adoption decision |
+
+When a team adopts something, its new needs start the next Discover: stage 6
+leads back to stage 0.
+
+Harvester is for when one team builds something and a different team adopts
+it. It is not for a team of one: with only one team there is nobody to harvest
+from, and `track` refuses when the same team is named on both sides. An
+organisation grows into it:
+
+1. **One team** uses Capture and Factory. Harvester is invisible.
+2. **Several teams** need a read-only view of what already exists. That is
+   Search's job, not Harvester's.
+3. **A second team wants something** another team built. Tracking and the
+   handshake begin here: `track` names both teams.
+4. **A platform team runs the full loop**, posting calls, inspecting, agreeing
+   terms and offering what it adopts.
+
 ## Stages
 
 | Stage | Name | Evidence |
@@ -105,10 +134,17 @@ last one.
 
 ## Use
 
-Only extensions in your own collectives can be tracked (checked against
-`swamp auth whoami`). Only the username and collectives are read from your
-account; no email or name is stored. A collective token works too: it has no
-username, so its own collective is used.
+`track` takes any extension the registry has, in your collectives or another
+team's. It only reads the registry entry, to check the name exists; it never
+changes, contacts or publishes anything. Name the team that built it
+(`sourceTeam`) and the team adopting it (`adoptingTeam`), or the open call it
+answers (`call`), whose platform is then the adopting team. The same team on
+both sides is refused: that isn't a harvest.
+
+`report` and `assessSupply` read your username and collectives with
+`swamp auth whoami`, to list your own collectives. No email or name is stored.
+A collective token works too: it has no username, so its own collective is
+used.
 
 Harvester reads the registry by running `swamp auth whoami` and
 `swamp extension info` as subprocesses, so `swamp` must be on your `PATH`.
@@ -131,8 +167,8 @@ Then track extensions, record evidence and move them on:
 
 ```sh
 swamp model method run harvester call --input id=fast-onboarding --input need="Onboard a new team in a day" --input platform="Developer platform"
-swamp model method run harvester track --input extension=@acme/tool --input stage=0
-swamp model method run harvester answer --input extension=@acme/tool --input call=fast-onboarding
+swamp model method run harvester track --input extension=@acme/tool --input stage=0 --input sourceTeam=Payments --input call=fast-onboarding
+swamp model method run harvester track --input extension=@other/linter --input sourceTeam="Team A" --input adoptingTeam="Team B"
 swamp model method run harvester record --input extension=@acme/tool --input steward=platform-team
 swamp model method run harvester advance --input extension=@acme/tool --input to=2 --input note="why"
 swamp model method run harvester decide --input extension=@acme/tool --input outcome=deferred --input note="No support capacity yet"
@@ -159,16 +195,21 @@ by name, with a coloured edge and a status word. Open calls sit at stage 0.
 Deferred and declined extensions remain at their stage with explicit labels;
 stage 6 is labelled as the local interpretation. A stage with more than five
 names folds the rest into "+N more". The team and platform bands are the
-diagram's context only; Harvester does not record which team or platform an
-extension belongs to. Select a name to jump to its evidence or decision notes.
+diagram's context only; Harvester records the team that built each extension
+and the team adopting it, not where they sit on the diagram. Each extension's
+evidence starts with "Source team: … Adopting team: …", or "Teams not named."
+for records made before teams were named. Select a name to jump to its evidence or decision notes.
 Screens narrower than 1280 px use a vertical stage list with the legend text
 under each stage.
 
-All other extensions in your own collectives appear under **Not yet tracked**,
-outside the wave, without an inferred stage. No registry result is automatically
-tracked. Totals include the union of registry listings and tracked records,
-including tracked extensions no longer listed. Membership is checked on each
-report; tracked records outside current collectives are omitted, not deleted.
+The report shows every extension tracked with named teams, whichever collective
+it lives in. All other extensions in your own collectives appear under **Not yet
+tracked**, outside the wave, without an inferred stage. No registry result is
+automatically tracked. Totals include the union of registry listings and tracked
+records, including tracked extensions no longer listed. Records made before
+teams were named were tracked under the old own-collective rule, so they are
+shown only while you still belong to their collective; the others are omitted,
+not deleted.
 If a listing fails, the report shows scoped tracked records with an explicit
 unknown inventory count. If identity cannot be verified, reporting fails without
 writing new reports. Calls are local records, not a collective registry search.
@@ -253,12 +294,13 @@ profile emails.
 
 ## Limits
 
-This remains a tracker for nominated extensions in your own collectives, not a
+This remains a tracker for extensions someone deliberately tracks, not a
 registry-wide harvesting programme. Calls need no extension, and the report
 lists open calls nobody has answered yet. A call cannot be edited or reopened:
 close it with a reason and post a new one. A recorded adoption cannot be
-withdrawn, only retired with a reason. Leads in other collectives are not tracked; record them in a call or
-in the Lab.
+withdrawn, only retired with a reason. Another team's extension is tracked
+read-only: Harvester never changes it, opens pull requests on it or contacts its
+owners.
 `discoveryNotes` connects nominations to conferences, communities and outreach;
 Harvester does not conduct those activities or automatically enrol search results.
 Those discovery and ownership boundaries are implementation limits, not rules
@@ -276,7 +318,9 @@ inspection, agreement and offering evidence, then use `decide outcome=adopted`.
 Records from before inspections and the two-step handshake have neither, so a
 trial or adoption in progress needs `inspectionNotes` and each party's `agree`
 before it can move on. Existing agreement text is kept as the terms; it is not
-read as either party's agreement. Historical
+read as either party's agreement. Records made before teams were named have
+neither team and report "Teams not named."; this version has no way to add
+teams to them afterwards. Historical
 cycle numbers remain stored, but stage 6 no longer increments them or resets
 evidence. No previously erased cycle evidence can be reconstructed by this change.
 
