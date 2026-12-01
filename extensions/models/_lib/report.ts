@@ -67,6 +67,19 @@ function change(c: Candidate): string {
   return d > 0 ? `+${d}` : `${d}`;
 }
 
+/** The recorded facts under a candidate's status, as plain text. */
+function details(c: Candidate): string[] {
+  const out: string[] = [];
+  if (c.inspection) {
+    out.push(
+      `Inspected ${c.inspection.at.slice(0, 10)}: ${c.inspection.notes}`,
+    );
+  }
+  if (c.decision) out.push(`Decision notes: ${c.decision}`);
+  if (c.reuseNotes) out.push(`Reuse review: ${c.reuseNotes}`);
+  return out;
+}
+
 function progress(c: Candidate) {
   if (c.outcome === "adopted") {
     return {
@@ -177,8 +190,7 @@ export function renderReport(
       state.message,
     );
     if (c.callId) out.push(`Answers call: ${c.callId}`);
-    if (c.decision) out.push(`Decision notes: ${c.decision}`);
-    if (c.reuseNotes) out.push(`Reuse review: ${c.reuseNotes}`);
+    for (const line of details(c)) out.push(line);
     for (const s of state.stops) out.push(`- ${s}`);
     for (const f of flags(c)) out.push(`- Flag: ${f}`);
     out.push("");
@@ -514,13 +526,8 @@ export function renderReportHtml(
           ? `<div class="state">Answers call: ${escapeHtml(c.callId)}</div>`
           : ""
       }${
-        c.decision
-          ? `<div class="state">Decision notes: ${escapeHtml(c.decision)}</div>`
-          : ""
-      }${
-        c.reuseNotes
-          ? `<div class="state">Reuse review: ${escapeHtml(c.reuseNotes)}</div>`
-          : ""
+        details(c).map((line) => `<div class="state">${escapeHtml(line)}</div>`)
+          .join("")
       }${
         items.length === 0
           ? ""

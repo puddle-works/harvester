@@ -175,11 +175,74 @@ Deno.test("entering stage 5 stores the latest pull count as the baseline", () =>
     steward: "platform-team",
     platform: "developer platform",
     negotiationNotes: "agreed",
+    inspectionNotes: "Code and licence reviewed",
     collaborationAgreement:
       "Both teams agree to a trial; source team retains care.",
   });
   const next = advance(c, 5, "handover", T1);
   assertEquals(next.baselinePulls, 40);
+});
+
+/** A candidate at stage 4 with everything a trial needs. */
+function negotiated(): Candidate {
+  return record(at(4), {
+    steward: "platform-team",
+    platform: "developer platform",
+    negotiationNotes: "Discussed responsibilities",
+    inspectionNotes: "Read the code and docs; nothing blocks a trial.",
+    collaborationAgreement: "Two-team trial; source team retains care.",
+  }, T0);
+}
+
+Deno.test("the platform inspects before the trial and before adoption", () => {
+  const uninspected = { ...negotiated(), inspection: null };
+  assertEquals(blockers(uninspected, 5), [
+    "Record what the platform inspected and found (inspectionNotes).",
+  ]);
+  const ready = record(advance(negotiated(), 5, "trial", T1), {
+    collaborationNotes: "Trial feedback led to a simpler setup",
+    adoptionAgreement: "Platform supports it; use stays optional",
+    credit: "Payments team",
+    offeringRef: "https://example.com/tool/docs-and-support",
+  });
+  assertEquals(decide(ready, "adopted", "go", T2).stage, 6);
+  assertThrows(
+    () => decide({ ...ready, inspection: null }, "adopted", "go"),
+    Error,
+    "inspectionNotes",
+  );
+});
+
+Deno.test("an inspection covers the concerns the registry showed, and no later ones", () => {
+  const poor = { ...good, license: null, scorePercentage: 38 };
+  // Inspected with the concerns in view: a person judged them, so they stay advice.
+  let seen = addReading(at(4), poor, T0);
+  seen = record(seen, {
+    steward: "platform-team",
+    platform: "developer platform",
+    negotiationNotes: "Discussed",
+    inspectionNotes: "No licence yet: source team adds MIT before adoption.",
+    collaborationAgreement: "Trial",
+  }, T1);
+  assertEquals(seen.inspection, {
+    notes: "No licence yet: source team adds MIT before adoption.",
+    at: T1,
+    seen: ["licence", "score"],
+  });
+  assertEquals(blockers(seen, 5), []);
+  assertEquals(flags(seen).length, 2);
+
+  // Inspected before the registry showed anything wrong.
+  const stale = addReading(
+    negotiated(),
+    { ...poor, repositoryVerified: false },
+    T2,
+  );
+  assertEquals(blockers(stale, 5), [
+    "Inspect again (inspectionNotes): since the inspection of 2026-11-06 the registry shows a concern with the licence, repository, score.",
+  ]);
+  const again = record(stale, { inspectionNotes: "Reviewed all three." }, T2);
+  assertEquals(blockers(again, 5), []);
 });
 
 Deno.test("record rejects an empty value and unknown fields", () => {
@@ -311,6 +374,7 @@ Deno.test("a useful capability can be adopted without registry popularity or lab
     steward: "platform-team",
     negotiationNotes:
       "Source team keeps upstream development; platform supports integration",
+    inspectionNotes: "Platform read the code, docs and licence",
     collaborationAgreement:
       "Both teams accepted the trial scope and care responsibilities",
     collaborationNotes:

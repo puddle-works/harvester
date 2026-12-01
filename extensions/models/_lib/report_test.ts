@@ -206,3 +206,19 @@ Deno.test("wave keeps outcomes at recorded stages, open calls at zero, and untra
   assert(html.includes("<strong>4</strong>extensions"));
   assertEquals((wave.match(/href="#extension-/g) ?? []).length, 3);
 });
+
+Deno.test("reports show what the platform inspected, escaped in HTML", () => {
+  const c = record(newCandidate("@a/tool", 1, T0), {
+    inspectionNotes: "Licence <MIT> and docs read",
+  }, T1);
+  assert(
+    renderReport([c], T1).includes(
+      "Inspected 2026-11-13: Licence <MIT> and docs read",
+    ),
+  );
+  const html = renderReportHtml([c], T1);
+  assert(
+    html.includes("Inspected 2026-11-13: Licence &lt;MIT&gt; and docs read"),
+  );
+  assert(!html.includes("<MIT>"));
+});

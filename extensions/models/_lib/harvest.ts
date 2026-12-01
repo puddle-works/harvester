@@ -29,6 +29,17 @@ export interface CapabilityCall {
   closeNote: string | null;
 }
 
+/** A registry fact worth inspecting before a trial or an adoption. */
+export type ReadinessKey = "licence" | "repository" | "score";
+
+/** What the platform inspected and found before shaking hands. */
+export interface Inspection {
+  notes: string;
+  at: string;
+  /** The readiness concerns the registry showed when it was recorded. */
+  seen: ReadinessKey[];
+}
+
 /** Optional registry classification; never evidence of an agreement. */
 export const CORE_LABEL = "harvest-core";
 
@@ -93,6 +104,7 @@ export interface Candidate {
   showcases: { where: string; at: string }[];
   interest: string | null;
   negotiationNotes: string | null;
+  inspection: Inspection | null;
   collaborationAgreement: string | null;
   collaborationNotes: string | null;
   adoptionAgreement: string | null;
@@ -119,6 +131,8 @@ export type Evidence = Partial<
     valueStatement: string;
     interest: string;
     negotiationNotes: string;
+    /** What the platform inspected and found. Replaces the last inspection. */
+    inspectionNotes: string;
     collaborationAgreement: string;
     collaborationNotes: string;
     adoptionAgreement: string;
@@ -187,6 +201,7 @@ export function newCandidate(
     showcases: [],
     interest: null,
     negotiationNotes: null,
+    inspection: null,
     collaborationAgreement: null,
     collaborationNotes: null,
     adoptionAgreement: null,
@@ -251,7 +266,7 @@ export function record(
   const next = { ...candidate };
   for (const [key, value] of Object.entries(evidence)) {
     if (value === undefined) continue;
-    const known = key === "showcase" ||
+    const known = key === "showcase" || key === "inspectionNotes" ||
       (TEXT_FIELDS as readonly string[]).includes(key);
     if (!known) throw new Error(`Unknown field '${key}'.`);
     if (typeof value !== "string" || value.trim() === "") {
@@ -259,6 +274,12 @@ export function record(
     }
     if (key === "showcase") {
       next.showcases = [...next.showcases, { where: value.trim(), at: now }];
+    } else if (key === "inspectionNotes") {
+      next.inspection = {
+        notes: value.trim(),
+        at: now,
+        seen: readiness(candidate.facts).map((r) => r.key),
+      };
     } else {
       (next as Record<string, unknown>)[key] = value.trim();
     }
@@ -319,18 +340,66 @@ export function answerCall(
   return { ...candidate, callId: id };
 }
 
-function adoptionBlockers(c: Candidate): string[] {
+/** The registry facts a platform should inspect, with the reason for each. */
+export function readiness(
+  facts: RegistryFacts | null,
+): { key: ReadinessKey; text: string }[] {
+  if (!facts) return [];
+  const out: { key: ReadinessKey; text: string }[] = [];
+  if (!facts.license) {
+    out.push({
+      key: "licence",
+      text: "review the missing licence before reuse.",
+    });
+  }
+  if (!facts.repositoryVerified) {
+    out.push({ key: "repository", text: "the repository is not verified." });
+  }
+  if ((facts.scorePercentage ?? 0) < MIN_SCORE) {
+    out.push({
+      key: "score",
+      text: `quality score is below the local guideline of ${MIN_SCORE}.`,
+    });
+  }
+  return out;
+}
+
+/** "The platform inspects it": before the handshake, and of what is known now. */
+function inspectionBlockers(c: Candidate): string[] {
+  if (!c.inspection) {
+    return ["Record what the platform inspected and found (inspectionNotes)."];
+  }
+  const seen = c.inspection.seen;
+  const unseen = readiness(c.facts).filter((r) => !seen.includes(r.key));
+  if (unseen.length === 0) return [];
+  return [
+    `Inspect again (inspectionNotes): since the inspection of ${
+      c.inspection.at.slice(0, 10)
+    } the registry shows a concern with the ${
+      unseen.map((r) => r.key).join(", ")
+    }.`,
+  ];
+}
+
+/** What a trial needs: named parties, a negotiation, an inspection, terms. */
+function collaborationBlockers(c: Candidate): string[] {
   const out: string[] = [];
   if (!c.platform) out.push("Name the adopting platform (platform).");
   if (!c.steward) out.push("Name the steward (steward).");
   if (!c.negotiationNotes) {
     out.push("Record the negotiation notes (negotiationNotes).");
   }
+  out.push(...inspectionBlockers(c));
   if (!c.collaborationAgreement) {
     out.push(
       "Record both parties' agreement to collaborate (collaborationAgreement).",
     );
   }
+  return out;
+}
+
+function adoptionBlockers(c: Candidate): string[] {
+  const out = collaborationBlockers(c);
   if (!c.collaborationNotes) {
     out.push(
       "Record trial feedback and the originating team's needs (collaborationNotes).",
@@ -399,16 +468,7 @@ export function blockers(candidate: Candidate, to: Stage): string[] {
       }
       break;
     case 4:
-      if (!c.platform) out.push("Name the adopting platform (platform).");
-      if (!c.steward) out.push("Name the steward (steward).");
-      if (!c.negotiationNotes) {
-        out.push("Record the negotiation notes (negotiationNotes).");
-      }
-      if (!c.collaborationAgreement) {
-        out.push(
-          "Record both parties' agreement to collaborate (collaborationAgreement).",
-        );
-      }
+      out.push(...collaborationBlockers(c));
       break;
     case 5:
       out.push(...adoptionBlockers(c));
@@ -514,18 +574,8 @@ export function flags(candidate: Candidate): string[] {
       "Legacy stage 6: review the agreement before recording adoption with decide.",
     );
   }
-  if (facts) {
-    if (!facts.license) {
-      out.push("Readiness: review the missing licence before reuse.");
-    }
-    if (!facts.repositoryVerified) {
-      out.push("Readiness: the repository is not verified.");
-    }
-    if ((facts.scorePercentage ?? 0) < MIN_SCORE) {
-      out.push(
-        `Readiness: quality score is below the local guideline of ${MIN_SCORE}.`,
-      );
-    }
+  for (const concern of readiness(facts)) {
+    out.push(`Readiness: ${concern.text}`);
   }
   return out;
 }

@@ -188,6 +188,38 @@ Deno.test("record stores evidence on a tracked extension", async () => {
   assertEquals(w.data.candidates["@acme/tool"].steward, "platform-team");
 });
 
+Deno.test("record stores the platform's inspection with the concerns it saw", async () => {
+  const tool = addReading(
+    newCandidate("@acme/tool"),
+    { ...facts, license: null },
+  );
+  const { context, getWrittenResources } = createModelTestContext({
+    storedResources: { candidates: { candidates: { "@acme/tool": tool } } },
+  });
+  // Parse as swamp does, so an argument missing from the schema is dropped.
+  const args = model.methods.record.arguments.parse({
+    extension: "@acme/tool",
+    inspectionNotes: "No licence yet; asked for MIT",
+  });
+  await model.methods.record.execute(args, context);
+  const stored = getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  };
+  // A later method must load the inspection back, not drop it.
+  const next = createModelTestContext({
+    storedResources: { candidates: stored },
+  });
+  await model.methods.record.execute(
+    { extension: "@acme/tool", steward: "platform-team" },
+    next.context,
+  );
+  const saved = (next.getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+  }).candidates["@acme/tool"];
+  assertEquals(saved.inspection?.notes, "No licence yet; asked for MIT");
+  assertEquals(saved.inspection?.seen, ["licence"]);
+});
+
 Deno.test("record refuses an untracked extension", async () => {
   const { context } = createModelTestContext();
   await assertRejects(
@@ -311,6 +343,7 @@ Deno.test("old stage 6 data retains its evidence without inferring adoption", as
   const c = saved.candidates["@acme/tool"];
   assertEquals(c.outcome, "active");
   assertEquals(c.decisions, []);
+  assertEquals(c.inspection, null);
   for (const key of Object.keys(legacy) as (keyof typeof legacy)[]) {
     assertEquals(c[key], legacy[key]);
   }
@@ -321,6 +354,11 @@ Deno.test("old stage 6 data retains its evidence without inferring adoption", as
           "@acme/tool": {
             ...c,
             platform: "developer platform",
+            inspection: {
+              notes: "Code, docs and licence reviewed",
+              at: "2026-11-10T09:00:00.000Z",
+              seen: [],
+            },
             collaborationAgreement: "Both teams agreed to trial",
             collaborationNotes: "Trial worked",
             adoptionAgreement: "Both teams approved support responsibilities",

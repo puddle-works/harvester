@@ -68,6 +68,12 @@ const CandidateSchema = z.object({
   showcases: z.array(z.object({ where: z.string(), at: z.string() })),
   interest: z.string().nullable().default(null),
   negotiationNotes: z.string().nullable(),
+  // Records from before inspections were required have none.
+  inspection: z.object({
+    notes: z.string(),
+    at: z.string(),
+    seen: z.array(z.enum(["licence", "repository", "score"])),
+  }).nullable().default(null),
   collaborationAgreement: z.string().nullable().default(null),
   collaborationNotes: z.string().nullable().default(null),
   adoptionAgreement: z.string().nullable().default(null),
@@ -388,6 +394,9 @@ export const model = {
           "Interested consumers/platforms and their feedback; not an adoption commitment.",
         ),
         negotiationNotes: z.string().optional(),
+        inspectionNotes: z.string().optional().describe(
+          "What the platform inspected and found, including any readiness flags. Needed before a trial and before adoption; replaces the last inspection.",
+        ),
         collaborationAgreement: z.string().optional().describe(
           "Both parties' agreement to a trial, including scope and care responsibilities.",
         ),

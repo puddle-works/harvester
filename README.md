@@ -21,8 +21,8 @@ activities, not a checklist prescribed by Skelton.
 | 1 | Candidate | `discoveryNotes`: source team, how it was found, follow-up owner/action. `flowEvidence`: a demonstrated improvement to flow or reduced effort. |
 | 2 | Value proposition | `valueStatement`: wider value, beneficiaries, incentives to share, stewardship costs and how to assess benefit. |
 | 3 | Showcase | A `showcase` record and `interest` from prospective consumers or platforms, with their feedback. A steward need not be agreed yet. |
-| 4 | Negotiate stewardship | Named `platform` and `steward`, `negotiationNotes`, and `collaborationAgreement` recording both parties' agreement to scope and care responsibilities during a trial. |
-| 5 | Collaboration and possible adoption | `collaborationNotes` covering trial feedback and the originating team's needs. Adoption additionally requires `adoptionAgreement` from both parties, agreed stewardship, `credit`, and `offeringRef` linking a usable offering, documentation and support. |
+| 4 | Negotiate stewardship | Named `platform` and `steward`, `negotiationNotes`, `inspectionNotes` saying what the platform inspected and found, and `collaborationAgreement` recording both parties' agreement to scope and care responsibilities during a trial. |
+| 5 | Collaboration and possible adoption | `collaborationNotes` covering trial feedback and the originating team's needs. Adoption additionally requires a current inspection, `adoptionAgreement` from both parties, agreed stewardship, `credit`, and `offeringRef` linking a usable offering, documentation and support. |
 | 6 | Re-commoned (local interpretation) | An explicit adoption decision has been recorded. Use `reuseNotes` to review voluntary uptake, feedback and outcomes, including no uptake. |
 
 The diagram does not define node 6. This implementation uses it to record an
@@ -63,9 +63,19 @@ necessarily organization-wide.
 
 Licence, repository verification and a quality score of 80 are retained as local
 readiness guidance, separate from Skelton's stages. Missing checks are reported
-for human review, not used as proof of value or automatic harvesting blockers.
-Review legal and operational readiness before a trial or adoption. Pull readings
-remain supporting context; growth is never required to move on.
+for human review, not used as proof of value. Pull readings remain supporting
+context; growth is never required to move on.
+
+## Inspection
+
+Skelton: "the platform inspects it, we shake hands over it" (54:22). Before a
+trial (leaving stage 4) and again before adoption, record what the platform
+inspected and found with `inspectionNotes`. Harvester stores the note, its date,
+and which readiness concerns (licence, repository, score) the latest registry
+reading showed at that moment. A concern the inspection saw stays advice: a
+person has judged it. A concern that appears after the inspection blocks the
+next step until someone inspects again. A new `inspectionNotes` replaces the
+last one.
 
 ## Use
 
@@ -179,7 +189,9 @@ readings and cannot be backfilled. Every swamp command needs an account.
 New evidence fields default to empty on read; existing evidence, readings and
 history are preserved. Old free-text decisions and core labels are not converted
 into adoption. Old stage-6 records show "Review adoption": review and record the
-agreement and offering evidence, then use `decide outcome=adopted`. Historical
+inspection, agreement and offering evidence, then use `decide outcome=adopted`.
+Records from before inspections have none, so a trial or adoption in progress
+needs `inspectionNotes` before it can move on. Historical
 cycle numbers remain stored, but stage 6 no longer increments them or resets
 evidence. No previously erased cycle evidence can be reconstructed by this change.
 
