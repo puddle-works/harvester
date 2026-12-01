@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted, 1 December 2026 (strategy decision F8, option a). MARSH input is
-open: see Consequences.
+Accepted, 1 December 2026 (strategy decision F8, option a). Amended the same
+day: Amp-hosted repositories, rate limits, and the MARSH decision.
 
 ## Context
 
@@ -35,16 +35,38 @@ Mark's Mac.
   version. Drafts are stored and shown, never logged.
 - Rubrics are read from public GitHub without credentials. A private repository
   reads as unreadable, because that is what another team sees.
+- Rubrics in Amp-hosted repositories (`https://ampcode.com/@ns/name`) are read
+  with a shallow clone using the runner's git credentials. Only that URL shape
+  is accepted, because it becomes a git argument. A failed clone is reported as
+  "Amp-hosted and couldn't be read", never as possibly private.
+- A refused GitHub read (403, 429 or 5xx) says nothing about the repository, so
+  that review is "not checked this run" and adds no barrier.
+- MARSH records are not an input (see Consequences).
 
 ## Consequences
 
 The method makes one registry read and one GitHub listing per extension, and
 is limited by GitHub's unauthenticated rate of 60 listings an hour.
 
-MARSH records are not read. No MARSH record or format was found in the
-puddle-works or mellens repositories, so the input was left out rather than
-guessed. Adding it needs a decision on where MARSH records live and what they
-hold.
+MARSH records are not read. MARSH lives in the Amp-hosted, unpublished
+repository `puddleworks/marsh` (engine 0.1.0, extension 2026.11.23.1). Read
+there on 1 December 2026 at `cfff5d2`:
+
+- `docs/RECORD.md` is MARSH's decision log, not a record schema. The record
+  format is in `src/evidence.ts`: an in-toto Statement with predicate type
+  `https://marsh.dev/capability-assessment/v0` and an overall
+  `predicate.assessment.verdict` of `pass`, `fail` or `inconclusive`.
+- The only records are for MARSH's own test fixtures and for Swampifier. None
+  is for a @puddleworks extension in the registry.
+- A record names its target by a local path and file digest
+  (`predicate.target.root`, `subject[].name`), not by extension name and
+  version, and there is no agreed place where a published extension's record
+  is kept.
+
+So an input would need Harvester to invent both where to look and how to match
+a record to `@collective/name@version`. That is not small, and nothing could
+test it against real records. Add it when MARSH records state the extension
+name and version, and their location is agreed. MARSH was not run.
 
 Logging drafts into Capture stays a person's step until Capture is reachable
 from where Harvester runs.

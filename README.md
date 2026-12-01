@@ -115,7 +115,8 @@ Harvester reads the registry by running `swamp auth whoami` and
 `report` and `assessSupply` also run `swamp extension search --collective
 <own-collective>`: one listing per collective, with pages of 100 when needed.
 `assessSupply` then runs `swamp extension info` once per listed extension and
-reads review files from GitHub (below). Those are the only commands it runs. Tracked extension
+reads review files from GitHub, or runs `git clone` for an Amp-hosted
+repository (below). Those are the only commands it runs. Tracked extension
 names must match `@collective/name` before they are passed to one.
 
 Pull the extension and create its model once:
@@ -214,12 +215,22 @@ one request, and a new version gets a new one. **It logs nothing**: review the
 drafts and log the ones you want in Capture yourself. It tracks nothing,
 changes no extension and contacts no one.
 
-Review rubrics are read from public GitHub: one contents listing per repository
-from `api.github.com`, and each JSON file from its download URL. Private
-repositories and repositories outside GitHub read as "could not be read", which
-is itself what another team would find. Unauthenticated GitHub allows 60
-listings an hour, enough for a collective of about 25 extensions. MARSH records
-are not read yet (see ADR 0002).
+Review rubrics are read from where the registry says the repository is:
+
+- **GitHub**: one contents listing per repository from `api.github.com`, and
+  each JSON file from its download URL, without credentials. A private
+  repository reads as "could not be read publicly", which is what another team
+  would find.
+- **Amp-hosted** (`https://ampcode.com/@namespace/name`): a shallow `git clone`
+  with your own git credentials into a temporary directory, which is removed
+  afterwards. If the clone fails, the barrier says the repository is Amp-hosted
+  and couldn't be read.
+
+Unauthenticated GitHub allows 60 requests an hour, about two assessments of a
+25-extension collective. If GitHub refuses a read (rate limit or outage), that
+extension's review is marked "not checked this run" in the report and adds no
+barrier: run again after the limit resets. MARSH records are not read (see
+ADR 0002).
 
 ## Reaching an owner
 

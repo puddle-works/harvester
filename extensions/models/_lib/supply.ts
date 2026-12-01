@@ -82,8 +82,23 @@ export interface Assessment {
   facts: SupplyFacts;
   /** The review of the published version that counts, if any. */
   review: { version: string; reviewedAt: string; issues: string[] } | null;
+  /** False when the review rubric could not be checked this run. */
+  reviewChecked: boolean;
   barriers: Barrier[];
   draft: CaptureDraft | null;
+}
+
+const AMP_REPO =
+  /^https:\/\/ampcode\.com\/(@[a-z0-9][a-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*?)\/?$/;
+
+/**
+ * The clone URL of an Amp-hosted repository (`https://ampcode.com/@ns/name`),
+ * or null. The result becomes a git argument, so anything else is refused.
+ */
+export function ampRepository(url: string): string | null {
+  const match = AMP_REPO.exec(url);
+  if (!match || match[1].includes("..")) return null;
+  return `https://ampcode.com/${match[1]}`;
 }
 
 /** Days without a registry update before an extension counts as stale. */
@@ -155,17 +170,21 @@ const READINESS_TEXT: Record<string, Barrier> = {
 
 function reviewBarriers(
   facts: SupplyFacts,
-  reviews: Review[] | null,
+  reviews: Review[] | null | undefined,
 ): { barriers: Barrier[]; review: Assessment["review"] } {
   const version = facts.latestVersion;
+  // Not checked this run: no judgement either way.
+  if (reviews === undefined) return { review: null, barriers: [] };
   if (reviews === null) {
     return {
       review: null,
       barriers: [{
         key: "review-missing",
-        text: facts.repository
-          ? `The review rubric in ${facts.repository} could not be read publicly (the repository may be private), so another team can't see that the published version was reviewed.`
-          : "There is no repository to read a review rubric from, so nothing shows the published version was reviewed.",
+        text: !facts.repository
+          ? "There is no repository to read a review rubric from, so nothing shows the published version was reviewed."
+          : ampRepository(facts.repository)
+          ? `The repository is Amp-hosted (${facts.repository}) and its review rubric couldn't be read, so nothing shows the published version was reviewed.`
+          : `The review rubric in ${facts.repository} could not be read publicly (the repository may be private), so another team can't see that the published version was reviewed.`,
       }],
     };
   }
@@ -230,7 +249,9 @@ function draftFor(a: Omit<Assessment, "draft">): CaptureDraft {
     }. Last updated: ${a.facts.updatedAt?.slice(0, 10) ?? "unknown"}. Review: ${
       a.review
         ? `${a.review.version}, ${a.review.reviewedAt.slice(0, 10)}`
-        : "none for this version"
+        : a.reviewChecked
+        ? "none for this version"
+        : "not checked this run"
     }.`,
     candidateExtensions: [],
     sourceRef: `harvester-supply:${name}@${version}`,
@@ -239,11 +260,12 @@ function draftFor(a: Omit<Assessment, "draft">): CaptureDraft {
 
 /**
  * Assess one extension. `reviews` is null when the repository's rubrics could
- * not be read, and empty when it has none.
+ * not be read, empty when it has none, and undefined when the read failed this
+ * run for a reason that says nothing about the repository, such as a rate limit.
  */
 export function assess(
   facts: SupplyFacts,
-  reviews: Review[] | null,
+  reviews: Review[] | null | undefined,
   now: string,
 ): Assessment {
   const barriers: Barrier[] = [];
@@ -294,6 +316,7 @@ export function assess(
     version: facts.latestVersion,
     facts,
     review: checked.review,
+    reviewChecked: reviews !== undefined,
     barriers,
   };
   return { ...found, draft: barriers.length ? draftFor(found) : null };
@@ -305,6 +328,7 @@ export function renderSupply(
   unreadable: string[],
   now: string,
   collectives: string[],
+  unchecked: { extension: string; reason: string }[] = [],
 ): string {
   const sorted = [...assessments].sort((a, b) =>
     b.barriers.length - a.barriers.length ||
@@ -329,7 +353,12 @@ export function renderSupply(
   for (const name of unreadable) {
     out.push(`- ${name} could not be read from the registry.`);
   }
-  if (unreadable.length) out.push("");
+  for (const u of unchecked) {
+    out.push(
+      `- ${u.extension}: review rubric not checked this run (${u.reason}). Run again later; this is not a barrier.`,
+    );
+  }
+  if (unreadable.length || unchecked.length) out.push("");
   out.push("## Draft improvement requests", "");
   out.push(
     "Inputs for `@puddleworks/capture-log-request`. Review each, then log it in Capture yourself.",

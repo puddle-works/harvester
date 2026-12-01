@@ -38,6 +38,7 @@ import {
   type Stage,
 } from "./_lib/harvest.ts";
 import {
+  ampRepository,
   assess,
   type Assessment,
   parseReview,
@@ -219,10 +220,65 @@ export interface SupplySource {
 
 const GITHUB = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
 
-/** The registry through the swamp CLI; review files from public GitHub. */
+/**
+ * Review files from an Amp-hosted repository: a shallow clone without a
+ * checkout, with the runner's own git credentials, into a temporary directory
+ * that is removed afterwards. Null when the clone fails.
+ */
+async function ampReviews(
+  url: string,
+): Promise<Record<string, unknown>[] | null> {
+  const dir = await Deno.makeTempDir({ prefix: "harvester-review-" });
+  const git = (args: string[]) =>
+    new Deno.Command("git", {
+      args,
+      stdout: "piped",
+      stderr: "piped",
+      // Never wait for a password prompt.
+      env: { GIT_TERMINAL_PROMPT: "0" },
+    }).output();
+  try {
+    const clone = await git([
+      "clone",
+      "--quiet",
+      "--depth",
+      "1",
+      "--no-checkout",
+      "--",
+      url,
+      dir,
+    ]);
+    if (!clone.success) return null;
+    const listed = await git([
+      "-C",
+      dir,
+      "ls-tree",
+      "--name-only",
+      "HEAD",
+      "swamp-extension-review/",
+    ]);
+    if (!listed.success) return null;
+    const out: Record<string, unknown>[] = [];
+    for (
+      const path of new TextDecoder().decode(listed.stdout).split("\n")
+    ) {
+      if (!path.endsWith(".json")) continue;
+      const file = await git(["-C", dir, "show", `HEAD:${path}`]);
+      if (!file.success) return null;
+      out.push(JSON.parse(new TextDecoder().decode(file.stdout)));
+    }
+    return out;
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+/** The registry through the swamp CLI; review files from GitHub or Amp. */
 export const swampSupply: SupplySource = {
   info: (extension) => swampJson(["extension", "info", extension]),
   reviews: async (repository) => {
+    const amp = ampRepository(repository);
+    if (amp) return await ampReviews(amp);
     const match = GITHUB.exec(repository);
     if (!match) return null;
     const [, owner, repo] = match;
@@ -237,7 +293,17 @@ export const swampSupply: SupplySource = {
         `https://api.github.com/repos/${owner}/${repo}`,
       );
       await exists.body?.cancel();
+      if (exists.status === 403 || exists.status === 429) {
+        throw new Error(`GitHub refused the read (${exists.status})`);
+      }
       return exists.ok ? [] : null;
+    }
+    if (
+      listing.status === 403 || listing.status === 429 || listing.status >= 500
+    ) {
+      await listing.body?.cancel();
+      // A rate limit or outage says nothing about the repository.
+      throw new Error(`GitHub refused the read (${listing.status})`);
     }
     if (!listing.ok) {
       await listing.body?.cancel();
@@ -308,6 +374,8 @@ const SupplySchema = z.object({
   takenAt: z.string(),
   collectives: z.array(z.string()),
   unreadable: z.array(z.string()),
+  // Older assessments predate this field.
+  unchecked: z.array(z.string()).default([]),
   assessments: z.array(z.object({
     extension: z.string(),
     version: z.string().nullable(),
@@ -316,6 +384,7 @@ const SupplySchema = z.object({
       reviewedAt: z.string(),
       issues: z.array(z.string()),
     }).nullable(),
+    reviewChecked: z.boolean().default(true),
     barriers: z.array(BarrierSchema),
     draft: z.object({
       title: z.string(),
@@ -716,15 +785,23 @@ export const model = {
         const now = new Date().toISOString();
         const assessments: Assessment[] = [];
         const unreadable: string[] = [];
+        const unchecked: { extension: string; reason: string }[] = [];
         for (const name of [...new Set(names)].sort()) {
           try {
             const facts = parseSupply(await source.info(name));
-            let reviews: Review[] | null = null;
+            let reviews: Review[] | null | undefined = null;
             if (facts.repository) {
               try {
                 reviews = (await source.reviews(facts.repository))
                   ?.map(parseReview) ?? null;
               } catch (error) {
+                reviews = undefined;
+                unchecked.push({
+                  extension: name,
+                  reason: error instanceof Error
+                    ? error.message
+                    : String(error),
+                });
                 context.logger.warn("Could not read reviews for {e}: {error}", {
                   e: name,
                   error: error instanceof Error ? error.message : String(error),
@@ -746,11 +823,13 @@ export const model = {
           unreadable,
           now,
           collectives,
+          unchecked,
         );
         const stored = SupplySchema.parse({
           takenAt: now,
           collectives,
           unreadable,
+          unchecked: unchecked.map((u) => u.extension),
           assessments,
         });
         const data = await context.writeResource("supply", "supply", stored);

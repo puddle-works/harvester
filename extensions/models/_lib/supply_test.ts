@@ -6,6 +6,7 @@
  */
 import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
+  ampRepository,
   assess,
   CAPTURE_INPUTS,
   latestReview,
@@ -214,4 +215,46 @@ Deno.test("a draft's sourceRef is stable for one version and new for the next", 
   );
   assert(assess(next, [], NOW).draft!.sourceRef !== one);
   assertEquals(one, "harvester-supply:@pw/tool@2026.11.20.1");
+});
+
+Deno.test("an unreadable Amp-hosted repository says so, not that it may be private", () => {
+  const facts = parseSupply(info({
+    repository: "https://ampcode.com/@pw/Tool",
+    repositoryVerified: false,
+  }));
+  const text =
+    assess(facts, null, NOW).barriers.find((b) => b.key === "review-missing")!
+      .text;
+  assert(text.includes("Amp-hosted"), text);
+  assert(text.includes("https://ampcode.com/@pw/Tool"));
+  assert(!text.includes("private"), text);
+});
+
+Deno.test("only an Amp project URL is read as an Amp-hosted repository", () => {
+  assertEquals(
+    ampRepository("https://ampcode.com/@puddleworks/Dredge"),
+    "https://ampcode.com/@puddleworks/Dredge",
+  );
+  assertEquals(
+    ampRepository("https://ampcode.com/@puddleworks/marsh/"),
+    "https://ampcode.com/@puddleworks/marsh",
+  );
+  for (
+    const url of [
+      "https://github.com/pw/tool",
+      "https://ampcode.com/threads/T-1",
+      "https://ampcode.com/@pw/x --upload-pack=sh",
+      "https://ampcode.com.evil.test/@pw/x",
+      "https://ampcode.com/@pw/../x",
+    ]
+  ) {
+    assertEquals(ampRepository(url), null, url);
+  }
+});
+
+Deno.test("an unchecked review adds no review barrier", () => {
+  const a = assess(parseSupply(info({ license: null })), undefined, NOW);
+  assertEquals(a.barriers.map((b) => b.key), ["licence"]);
+  assertEquals(a.review, null);
+  assert(a.draft!.currentProcess.includes("Review: not checked"));
 });

@@ -689,3 +689,43 @@ Deno.test("assessSupply assesses only your own collectives and logs nothing to C
   assert(md?.text?.includes("@acme/broken could not be read"));
   assert(!md?.text?.includes("@acme-extra"));
 });
+
+Deno.test("a failed review read is not checked this run, never a barrier", async () => {
+  const supply: SupplySource = {
+    info: (name) =>
+      Promise.resolve({
+        name,
+        latestVersion: "1.0.0",
+        labels: ["x"],
+        license: "MIT",
+        repository: "https://github.com/acme/tool",
+        repositoryVerified: true,
+        score: { percentage: 100 },
+        pullCount: 3,
+        updatedAt: "2026-11-20T00:00:00Z",
+      }),
+    reviews: () => Promise.reject(new Error("GitHub rate limit (403)")),
+  };
+  const reg: RegistryPort = {
+    ...registry(),
+    list: () => Promise.resolve(["@acme/tool"]),
+  };
+  const { context, getWrittenResources, getWrittenFiles } =
+    createModelTestContext();
+  await model.methods.assessSupply.execute(
+    { _registry: reg, _supply: supply },
+    context,
+  );
+  const data = getWrittenResources()[0].data as unknown as {
+    assessments: { barriers: unknown[]; draft: unknown }[];
+    unchecked: string[];
+  };
+  assertEquals(data.assessments[0].barriers, []);
+  assertEquals(data.assessments[0].draft, null);
+  assertEquals(data.unchecked, ["@acme/tool"]);
+  assert(
+    getWrittenFiles()[0].text?.includes(
+      "@acme/tool: review rubric not checked this run (GitHub rate limit (403))",
+    ),
+  );
+});
