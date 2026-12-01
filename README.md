@@ -223,5 +223,9 @@ read as either party's agreement. Historical
 cycle numbers remain stored, but stage 6 no longer increments them or resets
 evidence. No previously erased cycle evidence can be reconstructed by this change.
 
+## Decisions
+
+Significant design decisions are recorded in [`docs/adr/`](docs/adr/).
+
 [slides]: https://speakerdeck.com/matthewskelton/platform-engineering-done-well-innovation-efficiency-market-advantage-matthew-skelton-producttank-auckland
 [talk]: https://www.youtube.com/watch?v=BFCe-198Iig
