@@ -39,6 +39,9 @@ with `closeCall`.
 - A call follows from at most one extension. A need that grew from several
   adoptions names one and describes the rest in `need`.
 - Untracking an adopted extension leaves calls that name it; they still show
-  "Follows from" with the name, and no extension lists them.
+  "Follows from" with the name. Only an adopted or retired record lists "Led
+  to calls", so the same name tracked again as a new candidate lists nothing.
+- A report that hides a stored record (an old record from a collective the
+  runner has left) also leaves its name off any call that follows it.
 - The stored call shape changes, so the version moves to 2026.12.02.1 with a
   pass-through upgrade entry.

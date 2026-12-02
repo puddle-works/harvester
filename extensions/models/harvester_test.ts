@@ -872,6 +872,31 @@ Deno.test("report shows another team's tracked extension with its teams, but not
   assert(getWrittenFiles()[0].text?.includes("Not yet tracked (1)"));
 });
 
+Deno.test("report does not name a hidden record through a call that follows it", async () => {
+  const hidden = {
+    ...newCandidate("@left/legacy"),
+    stage: 6,
+    outcome: "adopted",
+  };
+  const call = {
+    ...openCall({}, "audit", "Audit trail", "Data platform"),
+    follows: "@left/legacy",
+  };
+  const { context, getWrittenFiles } = createModelTestContext({
+    storedResources: {
+      candidates: {
+        candidates: { "@left/legacy": hidden },
+        calls: { audit: call },
+      },
+    },
+  });
+  await model.methods.report.execute({ _registry: registry() }, context);
+  for (const file of getWrittenFiles()) {
+    assert(file.text?.includes("Audit trail"));
+    assert(!file.text?.includes("@left/legacy"));
+  }
+});
+
 Deno.test("report distinguishes failed inventory from empty membership and fails closed on identity errors", async () => {
   const setup = () =>
     createModelTestContext({

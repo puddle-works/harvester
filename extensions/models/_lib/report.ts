@@ -64,6 +64,9 @@ function callStatus(call: CapabilityCall, answers: string[]): string {
 
 /** The calls an adopted capability led to: the diagram's 6→0 arrow. */
 function ledTo(c: Candidate, calls: CapabilityCall[]): string | null {
+  // A record tracked again after untrack is a new candidate, not the adoption
+  // those calls followed.
+  if (c.outcome !== "adopted" && c.outcome !== "retired") return null;
   const led = calls.filter((call) => call.follows === c.extension)
     .map((call) => `${call.id}${call.closedAt ? " (closed)" : ""}`);
   return led.length ? `Led to calls: ${led.join(", ")}` : null;

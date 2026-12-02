@@ -605,7 +605,7 @@ export const model = {
         ),
         platform: z.string().describe("The platform area posting the call."),
         follows: z.string().optional().describe(
-          "The tracked, adopted or retired extension whose use led to this need (the diagram's 6 to 0 arrow).",
+          "A tracked extension, adopted or since retired, whose use led to this need (the diagram's 6 to 0 arrow).",
         ),
       }),
       execute: async (
@@ -1047,7 +1047,13 @@ export const model = {
           c.sourceTeam !== null ||
           collectives.includes(collectiveOf(c.extension))
         );
-        const calls = Object.values(state.calls);
+        // A call must not name a stored record this report hides.
+        const calls = Object.values(state.calls).map((call) =>
+          call.follows && Object.hasOwn(state.candidates, call.follows) &&
+            !candidates.some((c) => c.extension === call.follows)
+            ? { ...call, follows: null }
+            : call
+        );
         const inventory: CollectiveInventory = {
           collectives,
           extensions: [],

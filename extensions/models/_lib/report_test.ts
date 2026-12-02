@@ -191,6 +191,20 @@ Deno.test("reports show which capability a call follows from, and the calls each
   assert(html.includes("Audit &lt;trail&gt;"));
 });
 
+Deno.test("a re-tracked extension does not list calls that followed its old adoption", () => {
+  const adopted = {
+    ...newCandidate("@a/tool", 1, T0),
+    stage: 6 as const,
+    outcome: "adopted" as const,
+  };
+  const next = openCall({}, "audit", "Audit", "Data platform", T1, adopted);
+  const again = newCandidate("@a/tool", 1, T1);
+  assert(!renderReport([again], T1, [next]).includes("Led to calls"));
+  assert(!renderReportHtml([again], T1, [next]).includes("Led to calls"));
+  const retired = { ...adopted, outcome: "retired" as const };
+  assert(renderReport([retired], T1, [next]).includes("Led to calls: audit"));
+});
+
 Deno.test("wave keeps outcomes at recorded stages, open calls at zero, and untracked names off the wave", () => {
   const candidates = [
     { ...newCandidate("@a/trial"), stage: 5 as const },
