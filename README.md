@@ -27,8 +27,9 @@ Adopt**. Skelton's stages sit inside it:
 | Adopt | 4 Stewardship to 6: the trial and the adoption decision |
 
 The loop then starts again: an adopting team's new needs become a new call at
-stage 0. The adopted record itself stays at stage 6; Harvester does not yet link
-the new call to the adoption that led to it.
+stage 0. The adopted record itself stays at stage 6. Post the new call with
+`follows=` naming the adopted extension that led to it (see
+[Following on from an adoption](#following-on-from-an-adoption)).
 
 Harvester is for when one team builds something and a different team adopts
 it. It is not for a team of one: with only one team there is nobody to harvest
@@ -101,6 +102,24 @@ When the platform stops offering an adopted capability, use `decide` with
 before adoption use `deferred` or `declined`. A retired record keeps its stage,
 agreement, attribution and history, takes no new agreements, and cannot be
 reopened: what follows it is a new call or candidate. `reuseNotes` stays open.
+
+## Following on from an adoption
+
+Skelton's diagram has an arrow from 6 back to 0: an adopted capability
+"fertilises new products" (52:18). In Harvester that arrow is a new call, not
+the same extension starting again. When using an adopted extension leads to a
+new need, post the call with `follows=` and the extension's name:
+
+```sh
+swamp model method run harvester call --input id=deploy-previews --input need="A preview environment for every deploy" --input platform="Developer platform" --input follows=@acme/tool
+```
+
+The extension must be tracked and adopted, or adopted and since retired; an
+extension that was never adopted is refused. The link is set when the call is
+posted and cannot be changed. The adopted record is not touched: it stays at
+stage 6 with its agreement, credit and history. The report shows "Follows from
+@acme/tool." on the call, and "Led to calls: deploy-previews" under the adopted
+extension. Calls posted before this version follow from nothing.
 
 Platform adoption does not mandate consumer uptake. Record consumer experience
 separately in `reuseNotes`; a download count does not establish voluntary use or

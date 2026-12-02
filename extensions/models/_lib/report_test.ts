@@ -7,6 +7,7 @@ import { assert, assertEquals } from "jsr:@std/assert@1";
 import {
   addReading,
   agree,
+  closeCall,
   decide,
   newCandidate,
   openCall,
@@ -154,6 +155,40 @@ Deno.test("reports list calls, including unanswered ones, even with nothing trac
     html.includes("Onboard &lt;fast&gt;") && !html.includes("Onboard <fast>"),
   );
   assert(!renderReport([answering], T1).includes("Calls for capabilities"));
+});
+
+Deno.test("reports show which capability a call follows from, and the calls each one led to", () => {
+  const adopted = {
+    ...newCandidate("@a/tool", 1, T0),
+    stage: 6 as const,
+    outcome: "adopted" as const,
+  };
+  const next = openCall(
+    {},
+    "audit",
+    "Audit <trail>",
+    "Data platform",
+    T1,
+    adopted,
+  );
+  const done = closeCall(
+    openCall({}, "export", "Export", "Data platform", T1, adopted),
+    "Met",
+    T1,
+  );
+  const plain = openCall({}, "other", "Other", "Security", T1);
+  const md = renderReport([adopted], T1, [next, done, plain]);
+  assert(
+    md.includes(
+      "audit (Data platform): Audit <trail> Follows from @a/tool. Open.",
+    ),
+  );
+  assert(md.includes("Led to calls: audit, export (closed)"));
+  assert(!md.includes("other (Security): Other Follows"));
+  const html = renderReportHtml([adopted], T1, [next, done, plain]);
+  assert(html.includes("Follows from @a/tool."));
+  assert(html.includes("Led to calls: audit, export (closed)"));
+  assert(html.includes("Audit &lt;trail&gt;"));
 });
 
 Deno.test("wave keeps outcomes at recorded stages, open calls at zero, and untracked names off the wave", () => {

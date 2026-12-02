@@ -41,6 +41,11 @@ export interface CapabilityCall {
   openedAt: string;
   closedAt: string | null;
   closeNote: string | null;
+  /**
+   * The adopted or retired extension whose use led to this call: the
+   * diagram's 6→0 arrow. Null for calls that follow from nothing tracked.
+   */
+  follows: string | null;
 }
 
 /** The two sides of the handshake: the platform and the original grouping. */
@@ -425,14 +430,25 @@ export function agree(
 
 const CALL_ID = /^[a-z0-9][a-z0-9-]*$/;
 
-/** Post a call for a capability. No extension needs to exist yet. */
+/**
+ * Post a call for a capability. No extension needs to exist yet. `follows` is
+ * the adopted (or since retired) capability whose use led to this need.
+ */
 export function openCall(
   calls: Record<string, CapabilityCall>,
   id: string,
   need: string,
   platform: string,
   now: string = new Date().toISOString(),
+  follows: Candidate | null = null,
 ): CapabilityCall {
+  if (
+    follows && follows.outcome !== "adopted" && follows.outcome !== "retired"
+  ) {
+    throw new Error(
+      `A call follows an adopted or retired capability: ${follows.extension} is at stage ${follows.stage} (${follows.outcome}).`,
+    );
+  }
   if (!CALL_ID.test(id)) {
     throw new Error(
       `Call id '${id}' must be lower-case letters, digits and hyphens.`,
@@ -450,6 +466,7 @@ export function openCall(
     openedAt: now,
     closedAt: null,
     closeNote: null,
+    follows: follows?.extension ?? null,
   };
 }
 

@@ -25,8 +25,8 @@ nothing stopped one team tracking its own work as a harvest.
   proposition) plus the platform's inspection. Improve happens inside stage 5,
   the trial. Distribute is stage 3 (showcase) plus the offering. Adopt is
   stages 4 to 6. The loop continues when new needs become a new call at stage
-  0; the adopted record stays at stage 6, and linking the two is left for a
-  later decision.
+  0; the adopted record stays at stage 6. ADR 0005 links the two with
+  `follows=`.
 - An organisation grows into Harvester in four steps: one team with Capture and
   Factory, where Harvester is invisible; several teams, who need a read-only
   view of what exists, which is Search's job; a second team wanting something,

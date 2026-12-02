@@ -118,6 +118,15 @@ const calls = [
     "Security platform",
     now,
   ),
+  // Teams using the adopted Deploy Kit now need preview environments: 6→0.
+  openCall(
+    {},
+    "deploy-previews",
+    "A preview environment for every Deploy Kit change.",
+    "Developer Experience",
+    now,
+    candidates[9],
+  ),
   {
     ...openCall(
       {},

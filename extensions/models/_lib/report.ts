@@ -54,10 +54,19 @@ function callRows(calls: CapabilityCall[], candidates: Candidate[]) {
 }
 
 function callStatus(call: CapabilityCall, answers: string[]): string {
-  if (call.closedAt) return `Closed: ${call.closeNote}`;
-  return answers.length === 0
-    ? "Open. No candidate has answered yet."
-    : `Open. Answered by ${answers.join(", ")}.`;
+  const from = call.follows ? `Follows from ${call.follows}. ` : "";
+  if (call.closedAt) return `${from}Closed: ${call.closeNote}`;
+  return from +
+    (answers.length === 0
+      ? "Open. No candidate has answered yet."
+      : `Open. Answered by ${answers.join(", ")}.`);
+}
+
+/** The calls an adopted capability led to: the diagram's 6→0 arrow. */
+function ledTo(c: Candidate, calls: CapabilityCall[]): string | null {
+  const led = calls.filter((call) => call.follows === c.extension)
+    .map((call) => `${call.id}${call.closedAt ? " (closed)" : ""}`);
+  return led.length ? `Led to calls: ${led.join(", ")}` : null;
 }
 
 function change(c: Candidate): string {
@@ -229,6 +238,8 @@ export function renderReport(
       state.message,
     );
     if (c.callId) out.push(`Answers call: ${c.callId}`);
+    const led = ledTo(c, calls);
+    if (led) out.push(led);
     for (const line of details(c)) out.push(line);
     for (const s of state.stops) out.push(`- ${s}`);
     for (const f of flags(c)) out.push(`- Flag: ${f}`);
@@ -572,6 +583,10 @@ export function renderReportHtml(
       }. Steward: ${escapeHtml(c.steward ?? "none named")}.</div>${
         c.callId
           ? `<div class="state">Answers call: ${escapeHtml(c.callId)}</div>`
+          : ""
+      }${
+        ledTo(c, calls)
+          ? `<div class="state">${escapeHtml(ledTo(c, calls)!)}</div>`
           : ""
       }${
         details(c).map((line) => `<div class="state">${escapeHtml(line)}</div>`)

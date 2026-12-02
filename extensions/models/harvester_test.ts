@@ -713,6 +713,64 @@ Deno.test("a call is stored, answered, reported and closed", async () => {
   );
 });
 
+Deno.test("call can follow an adopted extension only; old calls load with no follows", async () => {
+  const adopted = {
+    ...newCandidate("@acme/tool"),
+    stage: 6,
+    outcome: "adopted",
+  };
+  const oldCall = {
+    id: "old",
+    need: "Older need",
+    platform: "Developer platform",
+    openedAt: "2026-11-12T09:00:00.000Z",
+    closedAt: null,
+    closeNote: null,
+  };
+  const stored = {
+    candidates: {
+      "@acme/tool": adopted,
+      "@acme/new": newCandidate("@acme/new"),
+    },
+    calls: { old: oldCall },
+  };
+  const { context, getWrittenResources } = createModelTestContext({
+    storedResources: { candidates: stored },
+  });
+  for (
+    const [follows, message] of [
+      ["@acme/new", "follows an adopted or retired capability"],
+      ["@acme/missing", "not tracked"],
+    ]
+  ) {
+    await assertRejects(
+      () =>
+        model.methods.call.execute({
+          id: "audit",
+          need: "Audit trail",
+          platform: "Data platform",
+          follows,
+        }, context),
+      Error,
+      message,
+    );
+  }
+  assertEquals(getWrittenResources(), []);
+  await model.methods.call.execute({
+    id: "audit",
+    need: "Audit trail",
+    platform: "Data platform",
+    follows: "@acme/tool",
+  }, context);
+  const saved = getWrittenResources()[0].data as unknown as {
+    candidates: Record<string, Candidate>;
+    calls: Record<string, { follows: string | null }>;
+  };
+  assertEquals(saved.calls.audit.follows, "@acme/tool");
+  assertEquals(saved.calls.old.follows, null);
+  assertEquals(saved.candidates["@acme/tool"].stage, 6);
+});
+
 Deno.test("report writes a markdown file", async () => {
   const { context, getWrittenFiles } = createModelTestContext({
     storedResources: {
