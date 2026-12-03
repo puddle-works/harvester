@@ -36,7 +36,7 @@ Bring across only the three behaviours, on top of main's model:
 Not brought across, because main already decided otherwise or it was outside
 these three fixes: the scratch call model and tracking from any collective,
 removing the `whoami` read, calls that follow an adopted capability
-(`follows=`, the 6→0 arrow), the scratch files under `.amp/in/scratchpad`, and
+(`follows=`, the 6→0 arrow, later ported in ADR 0005), the scratch files under `.amp/in/scratchpad`, and
 a version bump.
 
 ## Consequences

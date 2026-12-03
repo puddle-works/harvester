@@ -486,6 +486,28 @@ Deno.test("defer and decline retain evidence and require a reasoned resume", () 
   }
 });
 
+Deno.test("a new call can follow from an adopted or retired capability, which keeps its record", () => {
+  assertEquals(openCall({}, "plain", "x", "p", T0).follows, null);
+  assertThrows(
+    () => openCall({}, "next", "Audit trail", "Data platform", T2, at(5)),
+    Error,
+    "follows an adopted or retired capability",
+  );
+  const adopted = decide(adoptable(), "adopted", "Both agreed", T1);
+  const call = openCall(
+    {},
+    "audit",
+    "Audit trail built on the onboarding events",
+    "Data platform",
+    T2,
+    adopted,
+  );
+  assertEquals(call.follows, "@a/b");
+  assertEquals(adopted.stage, 6);
+  const retired = decide(adopted, "retired", "Superseded", T2);
+  assertEquals(openCall({}, "b", "x", "p", T2, retired).follows, "@a/b");
+});
+
 Deno.test("a call exists before any extension and stage 0 accepts answering it", () => {
   const call = openCall(
     {},

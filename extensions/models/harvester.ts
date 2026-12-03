@@ -152,6 +152,8 @@ const CallSchema = z.object({
   openedAt: z.string(),
   closedAt: z.string().nullable(),
   closeNote: z.string().nullable(),
+  // Calls posted before follows existed follow from nothing.
+  follows: z.string().nullable().default(null),
 });
 
 /** What is stored: every tracked extension by name, and the open calls. */
@@ -503,7 +505,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.01.2",
+  version: "2026.12.02.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -543,6 +545,12 @@ export const model = {
       toVersion: "2026.12.01.2",
       description:
         "track names the team that built the extension and the team adopting it (or the call it answers), refuses one team on both sides, and takes extensions in any collective, reading the registry only. Stored records load with no teams and report 'Teams not named'.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.02.1",
+      description:
+        "A call can name the adopted or retired extension it follows from (follows), and the report shows the link both ways. Stored calls load with follows null; nothing else changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -587,7 +595,7 @@ export const model = {
   methods: {
     call: {
       description:
-        "Post a call for a capability a platform needs (stage 0). No extension needs to exist yet; candidates answer it with 'answer'.",
+        "Post a call for a capability a platform needs (stage 0). No extension needs to exist yet; candidates answer it with 'answer'. Pass follows when using an adopted or retired extension led to the need.",
       arguments: z.object({
         id: z.string().describe(
           "Short lower-case id, such as fast-onboarding.",
@@ -596,9 +604,12 @@ export const model = {
           "The capability needed and who would use it.",
         ),
         platform: z.string().describe("The platform area posting the call."),
+        follows: z.string().optional().describe(
+          "A tracked extension, adopted or since retired, whose use led to this need (the diagram's 6 to 0 arrow).",
+        ),
       }),
       execute: async (
-        args: { id: string; need: string; platform: string },
+        args: { id: string; need: string; platform: string; follows?: string },
         context: Ctx,
       ) => {
         const state = await load(context);
@@ -607,6 +618,10 @@ export const model = {
           args.id,
           args.need,
           args.platform,
+          new Date().toISOString(),
+          args.follows === undefined
+            ? null
+            : tracked(state.candidates, args.follows),
         );
         context.logger.info("Opened call {id}", { id: args.id });
         return save(context, state);
@@ -901,7 +916,7 @@ export const model = {
     },
     advance: {
       description:
-        "Move through activities 0–5 once their evidence is recorded. Use decide for adoption; stage 6 never loops back.",
+        "Move through activities 0–5 once their evidence is recorded. Use decide for adoption; stage 6 never loops back; what an adoption leads to is a new call with follows.",
       arguments: z.object({
         extension: z.string(),
         to: StageSchema,
@@ -1032,7 +1047,13 @@ export const model = {
           c.sourceTeam !== null ||
           collectives.includes(collectiveOf(c.extension))
         );
-        const calls = Object.values(state.calls);
+        // A call must not name a stored record this report hides.
+        const calls = Object.values(state.calls).map((call) =>
+          call.follows && Object.hasOwn(state.candidates, call.follows) &&
+            !candidates.some((c) => c.extension === call.follows)
+            ? { ...call, follows: null }
+            : call
+        );
         const inventory: CollectiveInventory = {
           collectives,
           extensions: [],
