@@ -56,9 +56,9 @@ directly). Every `swamp model …` spelling remains supported.
 This repo is a puddle made from `puddle-works/puddle-template` ([ADR-004][adr]).
 It holds one puddle: one extension with one bounded purpose.
 
-- `make test` runs every test in `extensions/models/`. One of them checks that
-  each workflow is a `workflow-*.yaml` file with its own UUID `id`; swamp skips
-  any other file without a word.
+- `make test` runs every test in `extensions/models/` and `tools/`. One of them
+  checks that each workflow is a `workflow-*.yaml` file with its own UUID `id`;
+  swamp skips any other file without a word.
 - `make contracts-check` and `make guardrails-check` run the shared checks from
   puddle-tooling. Every workflow in `workflows/` needs `maxReruns` and
   `maxWallClock` tags, and a workflow that reads another model's data with
@@ -66,6 +66,14 @@ It holds one puddle: one extension with one bounded purpose.
 - `make publish VISIBILITY=public DRY_RUN=1` runs the publish dry run. Never
   push with `--yes`; `VISIBILITY` must equal `visibility:` in `manifest.yaml`.
 - Review reports live in `swamp-extension-review/` and are committed with the
-  version they review.
+  version they review. A release adds its own report and keeps the report of
+  the version the registry has published beside it. Never replace that one:
+  delete a report only when it covers neither the published version nor the
+  version being released ([ADR 0007][adr-7]).
+- `make review-check` asks the registry which version is published and fails
+  unless its report is still in `swamp-extension-review/`. It also lists the
+  reports that may be deleted. `make publish` and CI's publish job run it after
+  the tests. It needs `swamp` signed in.
 
 [adr]: https://github.com/puddle-works/puddleworks-apps/blob/main/docs/adr/ADR-004-one-repo-per-puddle.md
+[adr-7]: docs/adr/0007-keep-the-published-versions-review.md
