@@ -948,7 +948,7 @@ Deno.test("the README pulls the extension before creating the model", async () =
   assert(pull < readme.indexOf("swamp model create"));
 });
 
-Deno.test("assessSupply assesses only your own collectives and logs nothing to Capture", async () => {
+Deno.test("assessSupply assesses only your own collectives and drafts Beads tasks without creating any", async () => {
   const asked: string[] = [];
   const supply: SupplySource = {
     info: (name) => {
@@ -1005,8 +1005,8 @@ Deno.test("assessSupply assesses only your own collectives and logs nothing to C
   const data = written[0].data as unknown as {
     assessments: {
       extension: string;
-      barriers: { key: string }[];
-      draft: unknown;
+      barriers: { key: string; text: string }[];
+      draft: Record<string, unknown> | null;
     }[];
     unreadable: string[];
   };
@@ -1017,9 +1017,29 @@ Deno.test("assessSupply assesses only your own collectives and logs nothing to C
     "labels",
     "review-missing",
   ]);
+  // The stored draft is a Beads task, with nothing left of the Capture inputs.
+  assertEquals(by["@acme/bare"].draft, {
+    title: "Lower the adoption barriers in @acme/bare",
+    description: [
+      "Harvester's supply-side assessment of @acme/bare 1.0.0 found what may stop another team adopting it:",
+      "",
+      ...by["@acme/bare"].barriers.map((b) => `- ${b.text}`),
+      "",
+      "Done when a new assessment of the next published version finds none of these.",
+    ].join("\n"),
+    repository: "https://github.com/acme/bare",
+    externalRef: "harvester-supply:@acme/bare@1.0.0",
+  });
   assertEquals(data.unreadable, ["@acme/broken"]);
+  // It writes its own two outputs and nothing else.
+  assertEquals(getWrittenFiles().map((f) => f.specName), ["supplyReport"]);
   const md = getWrittenFiles().find((f) => f.specName === "supplyReport");
-  assert(md?.text?.includes("sourceRef: harvester-supply:@acme/bare@1.0.0"));
+  assert(md?.text?.includes("## Beads task drafts"));
+  assert(md?.text?.includes("Repository: https://github.com/acme/bare"));
+  assert(
+    md?.text?.includes("External reference: harvester-supply:@acme/bare@1.0.0"),
+  );
+  assert(!md?.text?.includes("Capture"));
   assert(md?.text?.includes("@acme/broken could not be read"));
   assert(!md?.text?.includes("@acme-extra"));
 });
@@ -1062,6 +1082,25 @@ Deno.test("a failed review read is not checked this run, never a barrier", async
       "@acme/tool: review rubric not checked this run (GitHub rate limit (403))",
     ),
   );
+});
+
+Deno.test("the only commands Harvester runs are swamp and git, never bd", async () => {
+  const commands = new Set<string>();
+  const sources = ["harvester.ts"];
+  for await (const entry of Deno.readDir(new URL("./_lib/", import.meta.url))) {
+    if (entry.name.endsWith(".ts") && !entry.name.endsWith("_test.ts")) {
+      sources.push(`_lib/${entry.name}`);
+    }
+  }
+  for (const source of sources) {
+    const text = await Deno.readTextFile(new URL(source, import.meta.url));
+    for (const run of text.matchAll(/Deno\.Command\(\s*([^,)]+)/g)) {
+      commands.add(run[1].trim());
+    }
+  }
+  assertEquals([...commands].sort(), ['"git"', '"swamp"']);
+  assert(!model.methods.assessSupply.description.includes("Capture"));
+  assert(model.methods.assessSupply.description.includes("Beads task"));
 });
 
 /** A fetch stub answering by URL, recording each call and whether it had a timeout. */

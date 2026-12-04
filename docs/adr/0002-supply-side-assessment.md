@@ -4,7 +4,11 @@
 
 Accepted, 1 December 2026 (strategy decision F8, option a). Amended the same
 day: Amp-hosted repositories, rate limits, the MARSH decision, and the fixes
-from the 2026.12.01.1 adversarial review.
+from the 2026.12.01.1 adversarial review. Amended 4 December 2026 by
+[ADR 0006](0006-supply-drafts-are-beads-tasks.md): the drafts are now Beads
+tasks for each extension's own repository, not Capture inputs. The points
+below about the draft shape and about logging in Capture are kept as the
+record of the earlier decision.
 
 ## Context
 

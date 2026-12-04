@@ -10,7 +10,8 @@
  * report's inventory and `assessSupply`.
  *
  * `assessSupply` also reads review files from public GitHub over HTTPS, or
- * from an Amp-hosted repository with a shallow git clone, and logs nothing.
+ * from an Amp-hosted repository with a shallow git clone. It drafts Beads
+ * tasks and creates none: it never runs `bd`.
  *
  * Output: a `candidates` resource holding every tracked extension, the weekly
  * `report` as a markdown file and as an HTML page, and the latest supply-side
@@ -492,12 +493,12 @@ const SupplySchema = z.object({
     }).nullable(),
     reviewChecked: z.boolean().default(true),
     barriers: z.array(BarrierSchema),
+    // A Beads task for a person to create in the extension's own repository.
     draft: z.object({
       title: z.string(),
       description: z.string(),
-      currentProcess: z.string(),
-      candidateExtensions: z.array(z.string()),
-      sourceRef: z.string(),
+      repository: z.string().nullable(),
+      externalRef: z.string(),
     }).nullable(),
   })),
 });
@@ -505,7 +506,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.02.1",
+  version: "2026.12.04.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -553,6 +554,12 @@ export const model = {
         "A call can name the adopted or retired extension it follows from (follows), and the report shows the link both ways. Stored calls load with follows null; nothing else changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.04.1",
+      description:
+        "assessSupply drafts a Beads task for the extension's own repository (title, description, repository, externalRef) instead of the inputs of @puddleworks/capture-log-request. It still creates nothing. Tracked extensions and calls are unchanged; the next assessSupply run writes drafts in the new shape.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   resources: {
     candidates: {
@@ -564,7 +571,7 @@ export const model = {
     },
     supply: {
       description:
-        "The latest supply-side assessment: adoption barriers per extension in your own collectives, and draft Capture requests. Never logged anywhere.",
+        "The latest supply-side assessment: adoption barriers per extension in your own collectives, and a draft Beads task for each extension that has any. Harvester creates none of the tasks.",
       schema: SupplySchema,
       lifetime: "infinite" as const,
       garbageCollection: 52,
@@ -579,7 +586,7 @@ export const model = {
     },
     supplyReport: {
       description:
-        "The supply-side assessment as markdown: barriers per extension, then the draft requests.",
+        "The supply-side assessment as markdown: barriers per extension, then the Beads task drafts.",
       contentType: "text/markdown",
       lifetime: "infinite" as const,
       garbageCollection: 52,
@@ -942,7 +949,7 @@ export const model = {
     },
     assessSupply: {
       description:
-        "Assess every extension in your own collectives for adoption barriers, from the registry entry and the repository's swamp-extension-review files, and draft one @puddleworks/capture-log-request input per extension with barriers. Logs nothing in Capture, tracks nothing and changes no extension.",
+        "Assess every extension in your own collectives for adoption barriers, from the registry entry and the repository's swamp-extension-review files, and draft one Beads task per extension with barriers, for that extension's own repository. Creates no task, never runs bd, tracks nothing and changes no extension.",
       arguments: z.object({ _registry: Registry, _supply: Supply }),
       execute: async (
         args: { _registry?: RegistryPort; _supply?: SupplySource },
@@ -1018,7 +1025,7 @@ export const model = {
         const file = await context.createFileWriter("supplyReport", "supply-md")
           .writeText(markdown);
         context.logger.info(
-          "Assessed {n} extension(s): {drafts} draft request(s), {failed} unreadable",
+          "Assessed {n} extension(s): {drafts} Beads task draft(s), {failed} unreadable",
           {
             n: assessments.length,
             drafts: assessments.filter((a) => a.draft).length,
