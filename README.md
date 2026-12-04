@@ -272,13 +272,63 @@ swamp model method run harvester assessSupply
 ```
 
 It writes the `supply` resource (barriers per extension) and a markdown file
-(`supplyReport`, instance `supply-md`). For each extension with barriers it drafts
-the inputs of `@puddleworks/capture-log-request` (title, description,
-currentProcess, candidateExtensions and sourceRef). The sourceRef is
-`harvester-supply:<extension>@<version>`, so logging the same draft twice gives
-one request, and a new version gets a new one. **It logs nothing**: review the
-drafts and log the ones you want in Capture yourself. It tracks nothing,
-changes no extension and contacts no one.
+(`supplyReport`, instance `supply-md`).
+
+### Beads task drafts
+
+Lowering a barrier improves an extension you already own, so it is a task for
+that extension's own repository, kept in [Beads][beads]. It is not a Capture
+request: Capture is for new functionality. For each extension with barriers,
+`assessSupply` drafts one Beads task with four fields:
+
+| Field | What it holds |
+| --- | --- |
+| `title` | "Lower the adoption barriers in `<extension>`" |
+| `description` | The barriers, then "Done when a new assessment of the next published version finds none of these." |
+| `repository` | The extension's repository, as the registry gives it. This is where the task goes. It is empty when the registry links none; the report says so and you find the repository yourself. |
+| `externalRef` | `harvester-supply:<extension>@<version>`. One version always gets the same reference, and a new version gets a new one. |
+
+A draft looks like this in the report:
+
+```markdown
+### Lower the adoption barriers in @acme/tool
+
+Repository: https://github.com/acme/tool
+
+External reference: harvester-supply:@acme/tool@2026.11.20.1
+
+Harvester's supply-side assessment of @acme/tool 2026.11.20.1 found what may stop another team adopting it:
+
+- No licence in the registry, so another team can't tell whether they may reuse it.
+- No labels, so it is hard to find by searching the registry.
+
+Done when a new assessment of the next published version finds none of these.
+```
+
+**Harvester creates nothing.** It never runs `bd`, so no task exists until you
+create it. It also tracks nothing, changes no extension and contacts no one.
+Review the drafts. For each one you want, save its description to a file, then
+run these in a checkout of the repository it names, with the draft's own title
+and external reference:
+
+```sh
+# 1. Was this draft already turned into a task? If this lists one, stop.
+bd list --all --external-ref 'harvester-supply:@acme/tool@2026.11.20.1'
+
+# 2. If not, create it.
+bd create 'Lower the adoption barriers in @acme/tool' \
+  --external-ref 'harvester-supply:@acme/tool@2026.11.20.1' \
+  --body-file description.md
+```
+
+Beads does not refuse a second task with the same external reference, so step 1
+is what stops a duplicate. `--all` includes closed tasks. Keep the single
+quotes: the title and reference come from the registry, and single quotes stop
+your shell treating any part of them as a command. The flags are those of bd
+1.3.4. The repository needs Beads set up already; Harvester does not check
+that.
+
+### Where review rubrics are read from
 
 Review rubrics are read from where the registry says the repository is:
 
@@ -299,7 +349,8 @@ Review rubrics are read from where the registry says the repository is:
 Each network read times out after 15 seconds and each git command after 60.
 Review files over 1 MB are not read, and at most 20 are read per repository.
 Text taken from review files and the registry is reduced to one line before it
-goes into a draft, so it can't add sections to the markdown you copy from.
+goes into a draft, so it can't add sections to the markdown you copy from. It
+is still someone else's text: read a draft before you create a task from it.
 
 Unauthenticated GitHub allows 60 requests an hour, about two assessments of a
 25-extension collective (fewer if many repositories have no review folder). If
@@ -345,11 +396,15 @@ teams to them afterwards. Historical
 cycle numbers remain stored, but stage 6 no longer increments them or resets
 evidence. No previously erased cycle evidence can be reconstructed by this change.
 
+A supply-side assessment stored before 2026.12.04.1 holds drafts in the old
+Capture shape. The next `assessSupply` run writes Beads task drafts.
+
 ## Decisions
 
 Significant design decisions are recorded as ADRs in the repository's
 [`docs/adr/`](https://github.com/puddle-works/harvester/tree/main/docs/adr)
 folder. They are not part of the published extension.
 
+[beads]: https://github.com/gastownhall/beads
 [slides]: https://speakerdeck.com/matthewskelton/platform-engineering-done-well-innovation-efficiency-market-advantage-matthew-skelton-producttank-auckland
 [talk]: https://www.youtube.com/watch?v=BFCe-198Iig

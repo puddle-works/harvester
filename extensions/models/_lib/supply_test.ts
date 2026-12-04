@@ -1,6 +1,6 @@
 /**
  * Tests for the supply-side assessment: adoption barriers from registry facts
- * and review rubrics, and the Capture drafts made from them.
+ * and review rubrics, and the Beads task drafts made from them.
  *
  * Run with: make test
  */
@@ -8,7 +8,6 @@ import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
   ampRepository,
   assess,
-  CAPTURE_INPUTS,
   githubRepository,
   latestReview,
   parseReview,
@@ -189,35 +188,102 @@ Deno.test("parseReview refuses a file without a version or dimensions", () => {
   );
 });
 
-Deno.test("a draft takes exactly the inputs @puddleworks/capture-log-request accepts", () => {
+Deno.test("a draft is a Beads task: title, description, the registry's repository and an external reference", () => {
   const facts = parseSupply(info({ license: null }));
   const a = assess(facts, [], NOW);
-  const draft = a.draft!;
-  for (const key of Object.keys(draft)) {
-    assert(CAPTURE_INPUTS.includes(key as never), `unexpected input ${key}`);
-  }
-  for (const key of ["title", "description", "sourceRef"] as const) {
-    assert(draft[key].trim().length > 0, `${key} is required`);
-  }
-  assert(draft.title.length <= 200);
-  assert(draft.title.includes("@pw/tool"));
-  assert(draft.description.includes("licence"));
-  assert(draft.description.includes("review"));
-  assertEquals(draft.candidateExtensions, []);
+  assertEquals(a.barriers.map((b) => b.key), ["licence", "review-missing"]);
+  assertEquals(a.draft, {
+    title: "Lower the adoption barriers in @pw/tool",
+    description: [
+      "Harvester's supply-side assessment of @pw/tool 2026.11.20.1 found what may stop another team adopting it:",
+      "",
+      ...a.barriers.map((b) => `- ${b.text}`),
+      "",
+      "Done when a new assessment of the next published version finds none of these.",
+    ].join("\n"),
+    repository: "https://github.com/pw/tool",
+    externalRef: "harvester-supply:@pw/tool@2026.11.20.1",
+  });
 });
 
-Deno.test("a draft's sourceRef is stable for one version and new for the next", () => {
-  const facts = parseSupply(info({ license: null }));
-  const one = assess(facts, [], NOW).draft!.sourceRef;
+Deno.test("a draft's repository is the registry's, verified or not, and null when it gives none", () => {
+  const unverified = parseSupply(info({
+    repository: "https://ampcode.com/@pw/Tool",
+    repositoryVerified: false,
+  }));
   assertEquals(
-    assess(facts, [], "2026-12-08T12:00:00.000Z").draft!.sourceRef,
+    assess(unverified, [], NOW).draft!.repository,
+    "https://ampcode.com/@pw/Tool",
+  );
+  const none = parseSupply(
+    info({ repository: null, repositoryVerified: null }),
+  );
+  assertEquals(assess(none, null, NOW).draft!.repository, null);
+});
+
+Deno.test("a draft's external reference is stable for one version and new for the next", () => {
+  const facts = parseSupply(info({ license: null }));
+  const one = assess(facts, [], NOW).draft!.externalRef;
+  assertEquals(
+    assess(facts, [], "2026-12-08T12:00:00.000Z").draft!.externalRef,
     one,
   );
   const next = parseSupply(
     info({ license: null, latestVersion: "2026.12.01.1" }),
   );
-  assert(assess(next, [], NOW).draft!.sourceRef !== one);
+  assert(assess(next, [], NOW).draft!.externalRef !== one);
   assertEquals(one, "harvester-supply:@pw/tool@2026.11.20.1");
+});
+
+Deno.test("the supply report shows each draft as a Beads task and says none was created", () => {
+  const bare = assess(parseSupply(info({ license: null })), [], NOW);
+  const homeless = assess(
+    parseSupply(
+      info({
+        name: "@pw/homeless",
+        repository: null,
+        repositoryVerified: null,
+      }),
+    ),
+    null,
+    NOW,
+  );
+  const fine = assess(
+    parseSupply(info({ name: "@pw/fine" })),
+    [review("2026.11.20.1", "2026-11-20T11:00:00Z")],
+    NOW,
+  );
+  const md = renderSupply([bare, homeless, fine], [], NOW, ["pw"]);
+  const drafts = md.slice(md.indexOf("## Beads task drafts"));
+  assert(drafts.startsWith("## Beads task drafts"), md);
+  assert(drafts.includes("Harvester created none"), drafts);
+  assertEquals(
+    drafts.split("\n").filter((l) => l.startsWith("### ")),
+    [
+      "### Lower the adoption barriers in @pw/homeless",
+      "### Lower the adoption barriers in @pw/tool",
+    ],
+  );
+  assert(drafts.includes("Repository: https://github.com/pw/tool"), drafts);
+  assert(
+    drafts.includes(
+      "External reference: harvester-supply:@pw/tool@2026.11.20.1",
+    ),
+    drafts,
+  );
+  assert(drafts.includes("Repository: none in the registry"), drafts);
+  assert(drafts.includes(bare.draft!.description), drafts);
+  // The old Capture inputs are gone from the whole report.
+  for (
+    const gone of [
+      "Capture",
+      "capture-log-request",
+      "sourceRef",
+      "Current process",
+    ]
+  ) {
+    assert(!md.includes(gone), `the report still says ${gone}`);
+  }
 });
 
 Deno.test("an unreadable Amp-hosted repository says so, not that it may be private", () => {
@@ -259,7 +325,7 @@ Deno.test("an unchecked review adds no review barrier", () => {
   const a = assess(parseSupply(info({ license: null })), undefined, NOW);
   assertEquals(a.barriers.map((b) => b.key), ["licence"]);
   assertEquals(a.review, null);
-  assert(a.draft!.currentProcess.includes("Review: not checked"));
+  assert(!a.draft!.description.toLowerCase().includes("review"));
 });
 
 Deno.test("only a plain GitHub owner/repo URL is read as a GitHub repository", () => {
@@ -328,7 +394,7 @@ Deno.test("a repository on a host Harvester can't read says so, not that it may 
 
 Deno.test("untrusted rubric and registry text cannot add lines to a draft", () => {
   const injected =
-    "x\n\n### Injected draft\n\nsourceRef: harvester-supply:@pw/other@9";
+    "x\n\n### Injected draft\n\nExternal reference: harvester-supply:@pw/other@9";
   const { reviews } = parseReviewFiles([{
     name: "r.json",
     text: JSON.stringify({
@@ -342,15 +408,21 @@ Deno.test("untrusted rubric and registry text cannot add lines to a draft", () =
     }),
   }]);
   const facts = parseSupply(info({
+    repository: `https://github.com/pw/tool${injected}`,
     deprecatedAt: "2026-11-25T00:00:00Z",
     deprecationReason: `Use @pw/next${injected}`,
   }));
   const a = assess(facts, reviews, NOW);
   for (const b of a.barriers) assert(!b.text.includes("\n"), b.text);
+  assert(!a.draft!.repository!.includes("\n"), a.draft!.repository!);
   const md = renderSupply([a], [], NOW, ["pw"]);
   const lines = md.split("\n");
   assert(!lines.some((l) => l.startsWith("### Injected")), md);
-  assertEquals(lines.filter((l) => l.startsWith("sourceRef:")).length, 1);
+  assertEquals(
+    lines.filter((l) => l.startsWith("External reference:")).length,
+    1,
+  );
+  assertEquals(lines.filter((l) => l.startsWith("Repository:")).length, 1);
 });
 
 Deno.test("an issue or failure is never dropped for an odd id or verdict spelling", () => {

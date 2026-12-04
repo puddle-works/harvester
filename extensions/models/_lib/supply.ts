@@ -1,12 +1,13 @@
 /**
  * The supply-side assessment: what may stop another team adopting an
  * extension, read only from facts that already exist (the registry entry and
- * the repository's `swamp-extension-review/*.json` rubrics), and a draft
- * improvement request for each extension that has any. Pure, so it is tested
- * without swamp or the network.
+ * the repository's `swamp-extension-review/*.json` rubrics), and a draft Beads
+ * task for each extension that has any. Pure, so it is tested without swamp or
+ * the network.
  *
- * Drafts take the inputs of the `@puddleworks/capture-log-request` workflow.
- * Nothing here logs them: a person reviews and logs them in Capture.
+ * An improvement to an extension is a Beads task in that extension's own
+ * repository (ADR 0006). Nothing here creates one or runs `bd`: a person
+ * reviews each draft and creates the task.
  *
  * @module
  */
@@ -60,25 +61,18 @@ export type BarrierKey =
   | "review-outdated"
   | "review-issues";
 
-/** The inputs `@puddleworks/capture-log-request` accepts. */
-export const CAPTURE_INPUTS = [
-  "title",
-  "description",
-  "currentProcess",
-  "phrase",
-  "candidateExtensions",
-  "sourceRef",
-  "requester",
-] as const;
-
-/** A request ready to log with `@puddleworks/capture-log-request`. */
-export interface CaptureDraft {
+/** A Beads task for a person to create in the extension's own repository. */
+export interface BeadsTaskDraft {
   title: string;
+  /** The barriers, then what "done" means. */
   description: string;
-  currentProcess: string;
-  candidateExtensions: string[];
-  /** The idempotency key: one request per extension version. */
-  sourceRef: string;
+  /** Where the task goes: the repository as the registry gives it, if any. */
+  repository: string | null;
+  /**
+   * The task's external reference: one per extension version, so a task
+   * already created from this draft can be found before creating another.
+   */
+  externalRef: string;
 }
 
 /** What the assessment found for one extension. */
@@ -91,7 +85,7 @@ export interface Assessment {
   /** False when the review rubric could not be checked this run. */
   reviewChecked: boolean;
   barriers: Barrier[];
-  draft: CaptureDraft | null;
+  draft: BeadsTaskDraft | null;
 }
 
 const AMP_REPO =
@@ -132,7 +126,7 @@ export interface ReviewFile {
 
 /**
  * Registry and repository text is untrusted and ends up in drafts a person
- * copies into Capture: keep it to one line of bounded length.
+ * copies into a Beads task: keep it to one line of bounded length.
  */
 export function clean(text: string, max = 300): string {
   // deno-lint-ignore no-control-regex
@@ -348,31 +342,21 @@ function reviewResult(
   };
 }
 
-function draftFor(a: Omit<Assessment, "draft">): CaptureDraft {
+function draftFor(a: Omit<Assessment, "draft">): BeadsTaskDraft {
   const name = a.extension;
   const version = a.version ?? "unpublished";
   return {
     title: `Lower the adoption barriers in ${name}`.slice(0, 200),
+    // Paragraphs, so the list and the last line stay apart when rendered.
     description: [
       `Harvester's supply-side assessment of ${name} ${version} found what may stop another team adopting it:`,
+      "",
       ...a.barriers.map((b) => `- ${b.text}`),
+      "",
       "Done when a new assessment of the next published version finds none of these.",
     ].join("\n"),
-    currentProcess: `Published as ${name} ${version}. Licence: ${
-      a.facts.license ?? "none"
-    }. Repository: ${a.facts.repository ?? "none"} (${
-      a.facts.repositoryVerified ? "verified" : "not verified"
-    }). Score: ${a.facts.scorePercentage ?? "none"}. Labels: ${
-      a.facts.labels.join(", ") || "none"
-    }. Last updated: ${a.facts.updatedAt?.slice(0, 10) ?? "unknown"}. Review: ${
-      a.review
-        ? `${a.review.version}, ${a.review.reviewedAt.slice(0, 10)}`
-        : a.reviewChecked
-        ? "none for this version"
-        : "not checked this run"
-    }.`,
-    candidateExtensions: [],
-    sourceRef: `harvester-supply:${name}@${version}`,
+    repository: a.facts.repository,
+    externalRef: `harvester-supply:${name}@${version}`,
   };
 }
 
@@ -442,7 +426,7 @@ export function assess(
   return { ...found, draft: barriers.length ? draftFor(found) : null };
 }
 
-/** The supply-side report: barriers per extension, then the drafts. */
+/** The supply-side report: barriers per extension, then the task drafts. */
 export function renderSupply(
   assessments: Assessment[],
   unreadable: string[],
@@ -459,7 +443,7 @@ export function renderSupply(
     "",
     `Taken ${now}. Own collectives only: ${
       collectives.map((c) => `@${c}`).join(", ") || "none"
-    }. Read from the registry and each repository's swamp-extension-review files. Nothing was logged in Capture.`,
+    }. Read from the registry and each repository's swamp-extension-review files. Harvester created no task and changed nothing.`,
     "",
     "| Extension | Version | Barriers |",
     "| --- | --- | --- |",
@@ -479,9 +463,9 @@ export function renderSupply(
     );
   }
   if (unreadable.length || unchecked.length) out.push("");
-  out.push("## Draft improvement requests", "");
+  out.push("## Beads task drafts", "");
   out.push(
-    "Inputs for `@puddleworks/capture-log-request`. Review each, then log it in Capture yourself.",
+    "One draft per extension with barriers. Harvester created none of them and ran no bd command. Review each, then create the ones you want yourself, in the repository named, after checking that no task there already has the external reference.",
     "",
   );
   for (const a of sorted) {
@@ -489,11 +473,14 @@ export function renderSupply(
     out.push(
       `### ${a.draft.title}`,
       "",
-      `sourceRef: ${a.draft.sourceRef}`,
+      `Repository: ${
+        a.draft.repository ??
+          "none in the registry. Find the extension's repository before creating the task."
+      }`,
+      "",
+      `External reference: ${a.draft.externalRef}`,
       "",
       a.draft.description,
-      "",
-      `Current process: ${a.draft.currentProcess}`,
       "",
     );
   }
