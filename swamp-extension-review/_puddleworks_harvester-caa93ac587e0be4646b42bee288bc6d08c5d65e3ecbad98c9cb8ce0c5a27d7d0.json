@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/harvester",
+  "version": "2026.12.04.1",
+  "reviewedAt": "2026-12-04T12:17:09Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Reviewed at content hash caa93ac5. The change adds no read: assessSupply still reads the registry through swamp, public GitHub without credentials, and Amp-hosted repositories with the runner's git credentials. The draft holds only the extension name, version, barrier text and the registry's repository URL. Nothing secret is read, stored or logged."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "assessSupply's closing line now says 'Assessed {n} extension(s): {drafts} Beads task draft(s), {failed} unreadable', with structured placeholders. The two warn lines for unreadable extensions and unchecked reviews are unchanged."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Reviewed at content hash caa93ac5. Building a draft cannot throw: repository is the registry's cleaned value or null, and the schema allows null. Both outputs are still rendered and parsed before either is written. One unreadable extension still does not lose the others (probed with a real run: 25 assessed, 17 drafts, 3 with no repository)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Reviewed at content hash caa93ac5. deno test: 118 passed. The tests for the change were written first and seen failing (7 failed, 111 passed) before the code changed. They cover the exact stored and rendered draft, a missing and an unverified repository, the external reference staying the same for one version and changing for the next, untrusted registry text not adding lines, and that the only commands in the source are swamp and git. A real assessSupply run against the registry agreed."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "externalRef is harvester-supply:<extension>@<version>, the same on every run for one version (tested). assessSupply still overwrites supply and supply-md and creates nothing else, so a rerun is safe. Beads does not make external references unique (bd 1.3.4 source: plain index, create rejects only a duplicate id), so the README tells the person to run bd list --all --external-ref before bd create."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Reviewed at content hash caa93ac5. No HTTP call changes. The draft's fields map onto bd create's title, --body-file and --external-ref, checked in the bd 1.3.4 source. Known limit, recorded in ADR 0006: Beads stores an external reference in 255 characters and Harvester does not bound it; real names and versions are far shorter, and shortening would break uniqueness. Workflows that read draft.sourceRef or draft.currentProcess from the supply resource must read externalRef; none in this repository does."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "No new subprocesses, files or connections. Harvester does not run bd; a test fails if the source names any command but swamp and git."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Reviewed at content hash caa93ac5. The README's 'Beads task drafts' section, ADR 0006 and the ADR 0002 pointer match the code; the README sample was rendered by the real renderer. Examples use @acme/tool and github.com/acme/tool. The bd commands use single quotes because the title and reference come from the registry. The dry run shows only deno-command, covered by ACCEPTED_WARNINGS."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Reviewed at content hash caa93ac5. SupplySchema.draft is a plain z.object of title, description, repository (nullable) and externalRef, with no passthrough. Mechanical checks: every schema field is written with real data and no written draft field is outside the schema (the test compares the stored draft exactly). An assessment stored by the old code stays readable with swamp data query after the new code writes the next version (probed)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Unchanged: candidates infinite/200; supply, supplyReport, report and reportHtml infinite/52."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Not a CRUD lifecycle model. assessSupply only replaces its own two outputs. Creating the Beads task is deliberately left to a person (Mark's decision IMH a)."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "assessSupply changes nothing outside its own outputs, so there is nothing to pre-flight. It still reads whoami first and fails before writing when sign-in fails."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Unchanged: candidates, supply, supply-md, weekly and weekly-html, all distinct (tested for assessSupply's two)."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Nothing reads the supply resource back, and assessSupply does not touch candidates or calls. No workflow change and no data.latest; contracts-check and guardrails-check pass."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml and model.version are 2026.12.04.1, which the dry run confirms is not yet published. The chain ends in a pass-through 2026.12.04.1 entry that says the draft shape changed; tracked extensions and calls are untouched."
+    }
+  ]
+}
