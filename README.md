@@ -69,7 +69,9 @@ the records exist; a person must verify their content.
 Skelton describes adoption as a handshake between the platform and the original
 grouping. Harvester records it in two steps. First record the terms with
 `collaborationAgreement` (for the trial) or `adoptionAgreement` (for adoption).
-Then each side records its own agreement with `agree`:
+Then each side records its own agreement with `agree`. These commands work only
+on an extension you have already tracked with `track` (see [Use](#use) below for
+setting up and tracking); otherwise `agree` says the extension "is not tracked":
 
 ```sh
 swamp model method run harvester agree --input extension=@acme/tool --input to=collaboration --input party=platform --input by="Developer platform team"
@@ -177,7 +179,7 @@ reads review files from GitHub over HTTPS. For an Amp-hosted repository it runs
 commands it runs. Tracked extension
 names must match `@collective/name` before they are passed to one.
 
-Pull the extension and create its model once:
+Inside a swamp repository (create one with `swamp repo init` if you don't have one), pull the extension and create its model once:
 
 ```sh
 swamp extension pull @puddleworks/harvester
