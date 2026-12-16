@@ -179,7 +179,7 @@ reads review files from GitHub over HTTPS. For an Amp-hosted repository it runs
 commands it runs. Tracked extension
 names must match `@collective/name` before they are passed to one.
 
-Pull the extension and create its model once:
+Inside a swamp repository (create one with `swamp repo init` if you don't have one), pull the extension and create its model once:
 
 ```sh
 swamp extension pull @puddleworks/harvester
