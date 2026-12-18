@@ -176,7 +176,9 @@ Harvester reads the registry by running `swamp auth whoami` and
 collective, with pages of 100 when needed. `assessSupply` then runs
 `swamp extension info` once per listed extension and reads review files from
 GitHub over HTTPS. For an Amp-hosted repository it runs `git clone`,
-`git ls-tree` and `git cat-file` (below). Those are the only commands it runs.
+`git ls-tree` and `git cat-file` (below). `checkCapture` runs
+`swamp behavior run <capture> find_similar` and `add_requester` in the same
+repository (below). Those are the only commands it runs.
 Tracked extension names must match `@collective/name` before they are passed to
 one.
 
@@ -379,8 +381,27 @@ It runs Capture's `find_similar` with the call's need, then:
 
 - **A close match** (score at least `minScore`, 0.8 unless you set it): it runs
   Capture's `add_requester` on that request, naming the call's platform, with
-  `harvester:<call id>` as the reference and the need as the note. Running it
-  again adds nobody twice.
+  `harvester:<call id>` as the reference and the need as the note.
+- **Once added, a call stays with that request.** Running `checkCapture` again
+  never adds the call to a second request, even when another one now scores
+  higher, and a run where Capture can't be asked keeps the link too. Capture
+  itself ignores the same reference on the same request, so a call is counted
+  once.
+- **If adding fails**, the call remembers the request it tried, and the next run
+  tries that same request again, never another. Capture may have saved it
+  despite the failure; trying again then changes nothing. If Capture no longer
+  lists that request, for example because it was closed as a duplicate (Capture
+  won't add to one), it isn't tried again, and the report says a person decides
+  where the call belongs.
+- **If someone closes that request as a duplicate** in Capture, the call stays
+  with it, and the report keeps showing it as it was last seen, noting that
+  Capture no longer lists it. Capture counts
+  the call's platform on the request it repeats once it has the change in
+  puddleworks-capture PR #154.
+- **A wrong addition stays.** Capture can't yet remove or move a requester, so
+  if Harvester added a call to the wrong request, note it on that request in
+  Capture rather than adding the platform to another one by hand, which would
+  count it twice.
 - **A weaker match**: it records the request as a possible match and adds
   nobody. A person decides.
 - **No match**: it records that, and a person decides whether to log a new
@@ -393,7 +414,8 @@ decides whether to log it."
 It needs a Capture behavior in the same swamp repository (`capture=` names it,
 `capture` by default) of a version with `find_similar`, and someone acting in it
 who is a builder there (`as=`, or Capture's `defaultAs`). If Capture isn't there
-or fails, the call records why and nothing else changes. This is the only thing
+or fails, the call records why and nothing else changes; a call already added
+keeps its request, and the report adds why the last check failed. This is the only thing
 Harvester changes outside its own records
 ([ADR 0008](docs/adr/0008-check-capture-before-a-new-request.md)).
 

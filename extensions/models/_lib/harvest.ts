@@ -67,9 +67,11 @@ export interface CaptureMatch {
 
 /**
  * What checkCapture found. `added`: the call's platform was added as a
- * requester to `request`. `possible`: the closest request scored below the
- * bar, so a person decides. `none`: nothing close. `failed`: Capture couldn't
- * be asked, and `error` says why.
+ * requester to `request`; `error` says why the last check failed, if it did.
+ * `possible`: the closest request scored below the bar, so a person decides.
+ * `none`: nothing close. `failed`: Capture couldn't be asked, and `error`
+ * says why; with `request` set, adding to that request failed, and the next
+ * run tries that request again.
  */
 export interface CaptureCheck {
   checkedAt: string;
@@ -84,13 +86,39 @@ export function captureRef(call: CapabilityCall): string {
 }
 
 /**
+ * The request a call belongs to in Capture, once checkCapture chose one: the
+ * one it was added to, or the one adding it to failed, which the next run
+ * tries again. Null when it was never added anywhere.
+ */
+export function keptRequest(
+  previous: CaptureCheck | null,
+): CaptureMatch | null {
+  if (!previous?.request) return null;
+  return previous.outcome === "added" || previous.outcome === "failed"
+    ? previous.request
+    : null;
+}
+
+/**
  * Decides what to do with Capture's matches for a call: add the call's
- * platform to the closest request when it scores at least `minScore`.
+ * platform to the closest request when it scores at least `minScore`. Once a
+ * call was added to a request, or adding it failed, it stays with that one: a
+ * later run keeps the link, with that request's latest facts when Capture
+ * still lists it, even when another request now scores higher, so one call
+ * never counts twice.
  */
 export function judgeMatches(
   matches: CaptureMatch[],
   minScore: number,
+  previous: CaptureCheck | null = null,
 ): { outcome: "added" | "possible" | "none"; request: CaptureMatch | null } {
+  const kept = keptRequest(previous);
+  if (kept) {
+    return {
+      outcome: "added",
+      request: matches.find((m) => m.id === kept.id) ?? kept,
+    };
+  }
   const best = matches[0] ?? null;
   if (!best) return { outcome: "none", request: null };
   return {

@@ -2,12 +2,15 @@
 
 ## Status
 
-Proposed, 18 December 2026. Built on branch `puck/harvester-capture-check`, not
-merged or published. Mark asked for it on 18 December 2026: "add the ability for
-harvester to see if something is already in capture so that we can gather
-consensus from requesters". Amends
-[ADR 0006](0006-supply-drafts-are-beads-tasks.md), which kept Harvester from
-changing anything outside its own records.
+Accepted, 18 December 2026: merged as `bbbaf88` (PR #19), not yet published.
+Mark asked for it on 18 December 2026: "add the ability for harvester to see if
+something is already in capture so that we can gather consensus from
+requesters". Amended on branch `puck/harvester-capture-rerun` (issue #20), with
+Mark's approval of 18 December, so a call added to one request is never added
+to a second, and amended again there after its review, which Mark answered
+"a" the same day, and once more after the next review, on his choice of one
+more scoped cycle. Amends [ADR 0006](0006-supply-drafts-are-beads-tasks.md), which
+kept Harvester from changing anything outside its own records.
 
 ## Context
 
@@ -30,12 +33,31 @@ more person or team asking for a request (Capture ADR-0033).
 - When the closest match scores at least `minScore` (0.8 by default), it runs
   Capture's `add_requester` on that request with the call's platform as the
   name, the reference, and the need as the note. Capture ignores the same
-  reference again, so a rerun adds nobody twice.
+  reference on the same request.
+- Once a call was added to a request, it stays with that request. A later run
+  only refreshes that request's facts, and never adds the call elsewhere, even
+  when another request now scores higher (Capture's `find_similar` doesn't
+  rank a request higher for already listing the call). A run where Capture
+  can't be asked keeps the link. Without this, a rerun added the same call to a
+  second request and forgot the first, so one ask counted twice.
+- When `add_requester` fails, the call keeps the request it tried, as
+  `failed`, and the next run tries that request again and no other. Capture may
+  have saved it despite the failure, and ignores it the second time.
+- When Capture no longer lists the call's request, because it was closed as a
+  duplicate or fell out of the closest three, the call goes to no other
+  request, since it may already be counted there, and a warning is logged. An
+  added call keeps its record, with a note. A failed add isn't tried again,
+  since Capture refuses to add to a duplicate, so it doesn't fail on every run;
+  the record says a person decides where the call belongs. Capture counts a duplicate's requesters
+  on the request it repeats (Capture PR #154).
 - A weaker match is recorded as `possible` and a missing one as `none`. A person
   decides either way. Harvester never logs a new Capture request.
 - What it found is kept on the call (`capture`) and shown in the report. A
-  Capture that is missing or fails is recorded as `failed`, with the reason.
-- The only commands Harvester runs are still `swamp` and `git`.
+  Capture that is missing or fails is recorded as `failed`, with the reason,
+  unless the call was already added to a request; then it keeps that request,
+  and the reason is noted beside it.
+- The only commands Harvester runs are still `swamp` and `git`. The Capture
+  runs happen in the swamp repository Harvester runs in.
 
 ## Consequences
 
@@ -45,7 +67,19 @@ more person or team asking for a request (Capture ADR-0033).
   and recorded as `none`. 0.8 keeps wrong additions rare; a person can look at
   `possible` matches.
 - The person Harvester acts as must be a builder in Capture's people list.
+- A call stays with the first request it was added to, even if Capture later
+  has a better one. Capture can't yet remove or move a requester, so a wrong
+  addition stays; a person notes it on that request rather than adding the
+  platform elsewhere by hand, which would count it twice. Harvester can add
+  a requester to a request of any status, including a declined or withdrawn
+  one, as an answer too.
 - Calls stored before this version load with no check, and nothing else about
-  them changes.
+  them changes. A failed check stored by 2026.12.18.1 or .2 has no request, so
+  its next run judges afresh.
+- If Harvester's own save fails after Capture added the requester, the next
+  run judges afresh too. Once Capture scores a request already holding the
+  call's reference at 1 (Capture PR #154), it finds that one first and adding
+  again changes nothing; before that, the call could be added to a second
+  request.
 - Whether Harvester should log a new request when nothing matches is left to
   Mark.

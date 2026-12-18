@@ -71,7 +71,9 @@ function inCapture(call: CapabilityCall): string {
   const ref = r ? `#${r.number ?? r.id} "${r.title}" (${r.status})` : "";
   switch (check.outcome) {
     case "added":
-      return ` In Capture as ${ref}: ${call.platform} is one of its requesters.`;
+      return ` In Capture as ${ref}: ${call.platform} is one of its requesters.${
+        check.error ? ` Last check: ${check.error}` : ""
+      }`;
     case "possible":
       return ` Possibly in Capture as ${ref}, score ${
         r!.score
@@ -79,7 +81,9 @@ function inCapture(call: CapabilityCall): string {
     case "none":
       return " Not in Capture yet: a person decides whether to log it.";
     case "failed":
-      return ` Capture couldn't be asked: ${check.error}`;
+      return r
+        ? ` Adding ${call.platform} to ${ref} in Capture isn't confirmed: ${check.error}`
+        : ` Capture couldn't be asked: ${check.error}`;
   }
 }
 
