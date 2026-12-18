@@ -176,7 +176,9 @@ Harvester reads the registry by running `swamp auth whoami` and
 collective, with pages of 100 when needed. `assessSupply` then runs
 `swamp extension info` once per listed extension and reads review files from
 GitHub over HTTPS. For an Amp-hosted repository it runs `git clone`,
-`git ls-tree` and `git cat-file` (below). Those are the only commands it runs.
+`git ls-tree` and `git cat-file` (below). `checkCapture` runs
+`swamp behavior run <capture> find_similar` and `add_requester` in the same
+repository (below). Those are the only commands it runs.
 Tracked extension names must match `@collective/name` before they are passed to
 one.
 
@@ -379,8 +381,12 @@ It runs Capture's `find_similar` with the call's need, then:
 
 - **A close match** (score at least `minScore`, 0.8 unless you set it): it runs
   Capture's `add_requester` on that request, naming the call's platform, with
-  `harvester:<call id>` as the reference and the need as the note. Running it
-  again adds nobody twice.
+  `harvester:<call id>` as the reference and the need as the note.
+- **Once added, a call stays with that request.** Running `checkCapture` again
+  never adds the call to a second request, even when another one now scores
+  higher, and a run where Capture can't be asked keeps the link too. Capture
+  itself ignores the same reference on the same request, so a call is counted
+  once. To move a call to another request, do it in Capture.
 - **A weaker match**: it records the request as a possible match and adds
   nobody. A person decides.
 - **No match**: it records that, and a person decides whether to log a new

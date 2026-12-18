@@ -85,12 +85,23 @@ export function captureRef(call: CapabilityCall): string {
 
 /**
  * Decides what to do with Capture's matches for a call: add the call's
- * platform to the closest request when it scores at least `minScore`.
+ * platform to the closest request when it scores at least `minScore`. Once a
+ * call was added to a request it stays with that one: a later run keeps the
+ * link, with that request's latest facts when Capture still lists it, even
+ * when another request now scores higher, so one call never counts twice.
  */
 export function judgeMatches(
   matches: CaptureMatch[],
   minScore: number,
+  previous: CaptureCheck | null = null,
 ): { outcome: "added" | "possible" | "none"; request: CaptureMatch | null } {
+  const kept = previous?.outcome === "added" ? previous.request : null;
+  if (kept) {
+    return {
+      outcome: "added",
+      request: matches.find((m) => m.id === kept.id) ?? kept,
+    };
+  }
   const best = matches[0] ?? null;
   if (!best) return { outcome: "none", request: null };
   return {

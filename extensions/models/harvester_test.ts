@@ -1226,7 +1226,7 @@ Deno.test("assessSupply reports a broken review file as a barrier", async () => 
 });
 
 /** A Capture stub that answers with `matches` and records each requester added. */
-function captureStub(matches: CaptureMatch[] | Error) {
+function captureStub(matches: CaptureMatch[] | Error, addFails = false) {
   const added: { id: string; name: string; sourceRef: string; note: string }[] =
     [];
   const port: CapturePort = {
@@ -1235,6 +1235,7 @@ function captureStub(matches: CaptureMatch[] | Error) {
         ? Promise.reject(matches)
         : Promise.resolve(matches),
     addRequester: (id, r) => {
+      if (addFails) return Promise.reject(new Error("add_requester refused"));
       added.push({ id, ...r });
       return Promise.resolve();
     },
@@ -1265,11 +1266,21 @@ const match = (score: number): CaptureMatch => ({
 async function checkCapture(
   matches: CaptureMatch[] | Error,
   minScore = 0.8,
+  { previous = null, addFails = false }: {
+    previous?: CaptureCheck | null;
+    addFails?: boolean;
+  } = {},
 ) {
+  const call = {
+    ...secretsCall.calls["secrets-in-history"],
+    capture: previous,
+  };
   const { context, getWrittenResources } = createModelTestContext({
-    storedResources: { candidates: { candidates: {}, ...secretsCall } },
+    storedResources: {
+      candidates: { candidates: {}, calls: { "secrets-in-history": call } },
+    },
   });
-  const stub = captureStub(matches);
+  const stub = captureStub(matches, addFails);
   await model.methods.checkCapture.execute({
     call: "secrets-in-history",
     capture: "capture",
@@ -1382,5 +1393,135 @@ Deno.test("the report says where each checked call stands in Capture", () => {
   assert(md.includes("score 0.6: a person decides."));
   assert(
     md.includes("Not in Capture yet: a person decides whether to log it."),
+  );
+});
+
+const addedTo9: CaptureCheck = {
+  checkedAt: "2026-12-18T10:00:00.000Z",
+  outcome: "added",
+  request: match(0.8),
+  error: null,
+};
+
+Deno.test("checkCapture rerun: a call added to one request is never added to another that now scores higher", async () => {
+  const { added, check } = await checkCapture(
+    [{ ...match(0.95), id: "req-12", number: 12 }, {
+      ...match(0.8),
+      askedBy: 3,
+    }],
+    0.8,
+    { previous: addedTo9 },
+  );
+  assertEquals(added, []);
+  assertEquals(
+    [check.outcome, check.request?.id, check.request?.askedBy],
+    ["added", "req-9", 3],
+  );
+  // Capture no longer lists req-9 at all: the link stays as it was.
+  const gone = await checkCapture(
+    [{ ...match(0.95), id: "req-12", number: 12 }],
+    0.8,
+    { previous: addedTo9 },
+  );
+  assertEquals([gone.added, gone.check.request?.id], [[], "req-9"]);
+});
+
+Deno.test("checkCapture rerun: a Capture it can't ask keeps the request the call was added to", async () => {
+  const { added, check } = await checkCapture(new Error("timed out"), 0.8, {
+    previous: addedTo9,
+  });
+  assertEquals(added, []);
+  assertEquals(check, addedTo9);
+});
+
+Deno.test("checkCapture records a failed add_requester as failed, not added", async () => {
+  const { check } = await checkCapture([match(0.9)], 0.8, { addFails: true });
+  assertEquals([check.outcome, check.request], ["failed", null]);
+  assert(check.error?.includes("add_requester refused"));
+});
+
+Deno.test("swampCapture runs swamp behavior run with JSON inputs in the repository, and reads similar-latest", async () => {
+  const runs: { args: string[]; cwd?: string }[] = [];
+  const enc = new TextEncoder();
+  const exec = (args: string[], cwd?: string) => {
+    runs.push({ args, cwd });
+    const out = args[3] === "find_similar"
+      ? {
+        dataArtifacts: [{ name: "other", attributes: {} }, {
+          name: "similar-latest",
+          attributes: {
+            format: "puddleworks.dev/capture-similar/v1",
+            text: "x",
+            sourceRef: "harvester:c",
+            matches: [match(0.8)],
+            searchedAt: "2026-12-18T10:00:00.000Z",
+          },
+        }],
+      }
+      : {};
+    return Promise.resolve({
+      success: true,
+      stdout: enc.encode(JSON.stringify(out)),
+      stderr: new Uint8Array(),
+    });
+  };
+  const port = swampCapture("capture", "bea@example.com", {
+    cwd: "/repo",
+    exec,
+  });
+  assertEquals(await port.similar("Scan history", "harvester:c"), [match(0.8)]);
+  await port.addRequester("req-9", {
+    name: "Payments",
+    sourceRef: "harvester:c",
+    note: "n",
+  });
+  assertEquals(runs, [{
+    args: [
+      "behavior",
+      "run",
+      "capture",
+      "find_similar",
+      "--input",
+      JSON.stringify({
+        text: "Scan history",
+        sourceRef: "harvester:c",
+        max: 3,
+        as: "bea@example.com",
+      }),
+      "--literal-inputs",
+      "--json",
+    ],
+    cwd: "/repo",
+  }, {
+    args: [
+      "behavior",
+      "run",
+      "capture",
+      "add_requester",
+      "--input",
+      JSON.stringify({
+        id: "req-9",
+        name: "Payments",
+        sourceRef: "harvester:c",
+        note: "n",
+        as: "bea@example.com",
+      }),
+      "--literal-inputs",
+      "--json",
+    ],
+    cwd: "/repo",
+  }]);
+  const failing = swampCapture("capture", "", {
+    exec: () =>
+      Promise.resolve({
+        success: false,
+        stdout: new Uint8Array(),
+        stderr: enc.encode("model_not_found"),
+      }),
+  });
+  await assertRejects(
+    () => failing.similar("x", "harvester:c"),
+    Error,
+    "Capture's find_similar failed: model_not_found",
   );
 });

@@ -234,32 +234,46 @@ const SimilarSchema = z.object({
   })),
 });
 
+/** Runs swamp with `args` in `cwd`. Tests pass a fake to check the argv. */
+export type SwampExec = (
+  args: string[],
+  cwd?: string,
+) => Promise<{ success: boolean; stdout: Uint8Array; stderr: Uint8Array }>;
+
+const swampExec: SwampExec = (args, cwd) =>
+  new Deno.Command("swamp", {
+    args,
+    ...(cwd && { cwd }),
+    stdin: "null",
+    stdout: "piped",
+    stderr: "piped",
+    signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS),
+  }).output();
+
 /**
  * Capture's behavior named `behavior`, run as its own swamp run with inputs
  * as JSON, never through a shell. `as` is who acts in Capture; blank uses
  * Capture's defaultAs.
  */
-export function swampCapture(behavior: string, as: string): CapturePort {
+export function swampCapture(
+  behavior: string,
+  as: string,
+  { cwd, exec = swampExec }: { cwd?: string; exec?: SwampExec } = {},
+): CapturePort {
   if (!BEHAVIOR_NAME.test(behavior)) {
     throw new Error(`'${behavior}' is not a behavior name.`);
   }
   const run = async (method: string, input: Record<string, unknown>) => {
-    const out = await new Deno.Command("swamp", {
-      args: [
-        "behavior",
-        "run",
-        behavior,
-        method,
-        "--input",
-        JSON.stringify(as ? { ...input, as } : input),
-        "--literal-inputs",
-        "--json",
-      ],
-      stdin: "null",
-      stdout: "piped",
-      stderr: "piped",
-      signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS),
-    }).output();
+    const out = await exec([
+      "behavior",
+      "run",
+      behavior,
+      method,
+      "--input",
+      JSON.stringify(as ? { ...input, as } : input),
+      "--literal-inputs",
+      "--json",
+    ], cwd);
     const dec = new TextDecoder();
     if (!out.success) {
       throw new Error(
@@ -531,6 +545,8 @@ export const swampSupply: SupplySource = {
 };
 
 interface Ctx {
+  /** The swamp repository the method runs in. */
+  repoDir?: string;
   readResource?: (name: string) => Promise<Record<string, unknown> | null>;
   writeResource: (
     spec: string,
@@ -603,7 +619,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.18.1",
+  version: "2026.12.18.2",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -661,6 +677,12 @@ export const model = {
       toVersion: "2026.12.18.1",
       description:
         "checkCapture asks a Capture behavior whether an open call's need is already requested, adds the call's platform as a requester to a close match (minScore, 0.8), and records what it found on the call; the report shows it. Stored calls load with no check; nothing else changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.18.2",
+      description:
+        "checkCapture keeps a call with the request it was added to: a rerun never adds it to a second request, and a failed run keeps the link. It runs Capture in the swamp repository. Stored checks are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -754,7 +776,7 @@ export const model = {
     },
     checkCapture: {
       description:
-        "Ask Capture whether an open call's need is already requested there. When the closest request scores at least minScore, add the call's platform to it as a requester (sourceRef harvester:<call id>), so the need gathers its requesters instead of a repeat. A lower match or none is only recorded on the call, for a person to decide; Harvester never logs a new request. Running it again adds nobody twice.",
+        "Ask Capture whether an open call's need is already requested there. When the closest request scores at least minScore, add the call's platform to it as a requester (sourceRef harvester:<call id>), so the need gathers its requesters instead of a repeat. A lower match or none is only recorded on the call, for a person to decide; Harvester never logs a new request. Once a call is added to a request it stays with that one: a rerun, even one where another request now scores higher or Capture can't be asked, adds it nowhere else and keeps the link.",
       arguments: z.object({
         call: z.string().describe("The open call to check."),
         capture: z.string().default("capture").describe(
@@ -788,14 +810,19 @@ export const model = {
         if (call.closedAt) throw new Error(`Call '${args.call}' is closed.`);
         const checkedAt = new Date().toISOString();
         const sourceRef = captureRef(call);
+        const previous = call.capture ?? null;
+        const wasAdded = previous?.outcome === "added";
+        const capture = args._capture ??
+          swampCapture(args.capture, args.as, { cwd: context.repoDir });
         let check;
         try {
-          const capture = args._capture ?? swampCapture(args.capture, args.as);
           const judged = judgeMatches(
             await capture.similar(call.need, sourceRef),
             args.minScore,
+            previous,
           );
-          if (judged.outcome === "added" && judged.request) {
+          // Added once already: Capture has it, and it stays with that request.
+          if (judged.outcome === "added" && judged.request && !wasAdded) {
             await capture.addRequester(judged.request.id, {
               name: call.platform,
               sourceRef,
@@ -804,22 +831,29 @@ export const model = {
           }
           check = { checkedAt, ...judged, error: null };
         } catch (e) {
-          check = {
+          const error = (e instanceof Error ? e.message : String(e)).slice(
+            0,
+            500,
+          );
+          // A failed run never forgets which request the call was added to.
+          check = wasAdded ? previous! : {
             checkedAt,
             outcome: "failed" as const,
             request: null,
-            error: (e instanceof Error ? e.message : String(e)).slice(0, 500),
+            error,
           };
           context.logger.warn("Couldn't ask Capture about call {id}: {error}", {
             id: call.id,
-            error: check.error,
+            error,
           });
         }
         state.calls[call.id] = { ...call, capture: check };
         context.logger.info("Call {id} in Capture: {outcome} {request}", {
           id: call.id,
           outcome: check.outcome,
-          request: check.request ? `#${check.request.number}` : "",
+          request: check.request
+            ? `#${check.request.number ?? check.request.id}`
+            : "",
         });
         return save(context, state);
       },
