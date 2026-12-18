@@ -1281,19 +1281,24 @@ async function checkCapture(
     },
   });
   const stub = captureStub(matches, addFails);
+  const warns: string[] = [];
   await model.methods.checkCapture.execute({
     call: "secrets-in-history",
     capture: "capture",
     as: "",
     minScore,
     _capture: stub.port,
-  }, context);
+  }, {
+    ...context,
+    logger: { ...context.logger, warn: (m: string) => warns.push(m) },
+  });
   const w = getWrittenResources()[0] as unknown as {
     data: { calls: Record<string, { capture: CaptureCheck }> };
   };
   return {
     added: stub.added,
     check: w.data.calls["secrets-in-history"].capture,
+    warns,
   };
 }
 
@@ -1426,65 +1431,110 @@ Deno.test("checkCapture rerun: a call added to one request is never added to ano
   assertEquals([gone.added, gone.check.request?.id], [[], "req-9"]);
 });
 
-Deno.test("checkCapture rerun: a Capture it can't ask keeps the request the call was added to", async () => {
-  const { added, check } = await checkCapture(new Error("timed out"), 0.8, {
-    previous: addedTo9,
-  });
+const reportOf = (check: CaptureCheck) =>
+  renderReport([], "2026-12-18T12:00:00.000Z", [{
+    ...secretsCall.calls["secrets-in-history"],
+    capture: check,
+  }]);
+
+Deno.test("checkCapture rerun: a Capture it can't ask keeps the request the call was added to, and says why", async () => {
+  const { added, check, warns } = await checkCapture(
+    new Error("timed out"),
+    0.8,
+    { previous: addedTo9 },
+  );
   assertEquals(added, []);
-  assertEquals(check, { ...addedTo9, error: "timed out" });
+  assertEquals(check, {
+    ...addedTo9,
+    error: "Capture couldn't be asked: timed out",
+  });
+  assertEquals(warns.length, 1);
   assert(
-    renderReport([], "2026-12-18T12:00:00.000Z", [{
-      ...secretsCall.calls["secrets-in-history"],
-      capture: check,
-    }])
-      .includes("The last check couldn't ask Capture: timed out"),
+    reportOf(check).includes(
+      "is one of its requesters. Last check: Capture couldn't be asked: timed out",
+    ),
   );
 });
 
-Deno.test("checkCapture rerun: a request Capture no longer lists, such as one closed as a duplicate, keeps the record as it was", async () => {
-  const { added, check } = await checkCapture(
+Deno.test("checkCapture rerun: a request Capture no longer lists, such as one closed as a duplicate, keeps the call and its last-seen facts", async () => {
+  const { added, check, warns } = await checkCapture(
     [{ ...match(1), id: "req-12", number: 12 }],
     0.8,
     { previous: addedTo9 },
   );
   assertEquals(added, []);
-  assertEquals(check, addedTo9);
+  // The same request and checkedAt as when it was last seen, with why.
+  assertEquals({ ...check, error: null }, addedTo9);
+  assert(check.error?.startsWith("Capture no longer lists this request"));
+  assertEquals(warns.length, 1);
 });
 
-Deno.test("checkCapture records a failed add_requester with its request, and the next run adds to that request only", async () => {
+Deno.test("checkCapture records a failed add_requester with its request, and the next run tries that request only", async () => {
   const { check } = await checkCapture([match(0.9)], 0.8, { addFails: true });
   assertEquals([check.outcome, check.request?.id], ["failed", "req-9"]);
   assert(check.error?.includes("add_requester refused"));
+  assert(
+    reportOf(check).includes(
+      'Adding Payments platform to #9 "Scan git history for leaked secrets" (draft) in Capture isn\'t confirmed: add_requester refused',
+    ),
+  );
   // Capture may have saved it: a rerun goes back to req-9, even with a
   // better match, and never to req-12.
   const rerun = await checkCapture(
     [{ ...match(0.95), id: "req-12", number: 12 }, match(0.9)],
     0.8,
-    { previous: check },
+    { previous: { ...check, checkedAt: "2026-12-18T10:00:00.000Z" } },
   );
   assertEquals(rerun.added.map((a) => a.id), ["req-9"]);
   assertEquals([rerun.check.outcome, rerun.check.request?.id], [
     "added",
     "req-9",
   ]);
-  // req-9 isn't listed at all, and adding fails again: still req-9.
-  const again = await checkCapture(
-    [{ ...match(0.95), id: "req-12", number: 12 }],
-    0.8,
-    { previous: check, addFails: true },
-  );
-  assertEquals([again.check.outcome, again.check.request?.id], [
-    "failed",
-    "req-9",
-  ]);
-  // Asking Capture fails: still req-9.
+  assert(rerun.check.checkedAt !== "2026-12-18T10:00:00.000Z");
+  assertEquals(rerun.check.error, null);
+  // Asking Capture fails: still req-9, still to try.
   const down = await checkCapture(new Error("timed out"), 0.8, {
     previous: check,
   });
-  assertEquals([down.check.outcome, down.check.request?.id], [
+  assertEquals([down.added, down.check.outcome, down.check.request?.id], [
+    [],
     "failed",
     "req-9",
   ]);
+});
+
+Deno.test("checkCapture never retries a failed add on a request Capture no longer lists, and adds the call nowhere else", async () => {
+  const failedOn9: CaptureCheck = {
+    checkedAt: "2026-12-18T10:00:00.000Z",
+    outcome: "failed",
+    request: match(0.9),
+    error: "timed out",
+  };
+  // req-9 was closed as a duplicate of req-12: Capture would refuse it.
+  const { added, check, warns } = await checkCapture(
+    [{ ...match(1), id: "req-12", number: 12 }],
+    0.8,
+    { previous: failedOn9 },
+  );
+  assertEquals(added, []);
+  assertEquals([check.outcome, check.request?.id], ["failed", "req-9"]);
+  assert(check.checkedAt !== failedOn9.checkedAt);
+  assert(check.error?.includes("isn't tried again; a person decides"));
+  assertEquals(warns.length, 1);
+  const again = await checkCapture(
+    [{ ...match(1), id: "req-12", number: 12 }],
+    0.8,
+    { previous: check },
+  );
+  assertEquals([again.added, again.check.request?.id], [[], "req-9"]);
+});
+
+Deno.test("checkCapture treats an added record with no request as never added", async () => {
+  const { added, check } = await checkCapture([match(0.9)], 0.8, {
+    previous: { ...addedTo9, request: null },
+  });
+  assertEquals(added.map((a) => a.id), ["req-9"]);
+  assertEquals(check.outcome, "added");
 });
 
 Deno.test("checkCapture rerun after a possible match judges afresh", async () => {

@@ -236,6 +236,13 @@ const SimilarSchema = z.object({
   })),
 });
 
+/** Why a call added to a request Capture no longer lists keeps its record. */
+const NOT_LISTED_ADDED =
+  "Capture no longer lists this request, perhaps closed as a duplicate; the call stays with it.";
+/** Why a failed add to a request Capture no longer lists isn't tried again. */
+const NOT_LISTED_FAILED =
+  "Capture no longer lists this request, so adding to it isn't tried again; a person decides where the call belongs.";
+
 /** Runs swamp with `args` in `cwd`. Tests pass a fake to check the argv. */
 export type SwampExec = (
   args: string[],
@@ -621,7 +628,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.18.3",
+  version: "2026.12.18.4",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -691,6 +698,12 @@ export const model = {
       toVersion: "2026.12.18.3",
       description:
         "checkCapture also keeps the request a failed add_requester tried, and tries it again next time; a request Capture no longer lists keeps the call's record as it was. Stored checks are unchanged.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.18.4",
+      description:
+        "checkCapture doesn't try a failed add again once Capture no longer lists that request, such as one closed as a duplicate; a person decides. Stored checks are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -852,18 +865,27 @@ export const model = {
           } catch (e) {
             const error = failed(e);
             // A failed run never forgets which request the call belongs to.
+            if (alreadyAdded) {
+              return {
+                ...previous!,
+                error: `Capture couldn't be asked: ${error}`,
+              };
+            }
             return kept
               ? { ...previous!, error }
               : { checkedAt, outcome: "failed", request: null, error };
           }
-          if (kept && alreadyAdded && !matches.some((m) => m.id === kept.id)) {
-            // Closed as a duplicate, or no longer among the closest: Capture
-            // still has the call on it, so the record stays as it was.
+          if (kept && !matches.some((m) => m.id === kept.id)) {
+            // Closed as a duplicate, or no longer among the closest. Capture
+            // refuses to add to a duplicate, so it isn't tried again, and the
+            // call goes nowhere else, as it may already be counted there.
             context.logger.warn(
               "Call {id}'s request {request} is no longer among Capture's matches; it stays with it",
               { id: call.id, request: `#${kept.number ?? kept.id}` },
             );
-            return previous!;
+            return alreadyAdded
+              ? { ...previous!, error: NOT_LISTED_ADDED }
+              : { ...previous!, checkedAt, error: NOT_LISTED_FAILED };
           }
           const judged = judgeMatches(matches, args.minScore, previous);
           try {
