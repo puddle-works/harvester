@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted, 18 December 2026: merged as `bbbaf88` (PR #19), not yet published.
+Accepted, 18 December 2026: merged as `bbbaf88` (PR #19), and with its
+amendments merged as `fe27846` (PR #21) and published in 2026.12.18.4.
 Mark asked for it on 18 December 2026: "add the ability for harvester to see if
 something is already in capture so that we can gather consensus from
 requesters". Amended on branch `puck/harvester-capture-rerun` (issue #20), with

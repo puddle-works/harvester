@@ -1,13 +1,14 @@
 /**
  * The supply-side assessment: what may stop another team adopting an
  * extension, read only from facts that already exist (the registry entry and
- * the repository's `swamp-extension-review/*.json` rubrics), and a draft Beads
- * task for each extension that has any. Pure, so it is tested without swamp or
+ * the repository's `swamp-extension-review/*.json` rubrics), and a draft GitHub
+ * issue for each extension that has any. Pure, so it is tested without swamp or
  * the network.
  *
- * An improvement to an extension is a Beads task in that extension's own
- * repository (ADR 0006). Nothing here creates one or runs `bd`: a person
- * reviews each draft and creates the task.
+ * An improvement to an extension is a GitHub issue in that extension's own
+ * repository (ADR 0009). Nothing here opens one or runs `gh`: a person reviews
+ * each draft and opens the issue. A repository not on GitHub gets a note to
+ * send the draft for BACKLOG.md instead.
  *
  * @module
  */
@@ -61,16 +62,19 @@ export type BarrierKey =
   | "review-outdated"
   | "review-issues";
 
-/** A Beads task for a person to create in the extension's own repository. */
-export interface BeadsTaskDraft {
+/** A GitHub issue for a person to open in the extension's own repository. */
+export interface IssueDraft {
   title: string;
-  /** The barriers, then what "done" means. */
+  /**
+   * The issue body: the barriers, what "done" means, then the external
+   * reference, so a search of the repository's issues finds it.
+   */
   description: string;
-  /** Where the task goes: the repository as the registry gives it, if any. */
+  /** Where the issue goes: the repository as the registry gives it, if any. */
   repository: string | null;
   /**
-   * The task's external reference: one per extension version, so a task
-   * already created from this draft can be found before creating another.
+   * The draft's external reference: one per extension version, so an issue
+   * already opened from this draft can be found before opening another.
    */
   externalRef: string;
 }
@@ -85,7 +89,7 @@ export interface Assessment {
   /** False when the review rubric could not be checked this run. */
   reviewChecked: boolean;
   barriers: Barrier[];
-  draft: BeadsTaskDraft | null;
+  draft: IssueDraft | null;
 }
 
 const AMP_REPO =
@@ -99,6 +103,17 @@ export function ampRepository(url: string): string | null {
   const match = AMP_REPO.exec(url);
   if (!match || match[1].includes("..")) return null;
   return `https://ampcode.com/${match[1]}`;
+}
+
+/**
+ * Whether a repository URL is on GitHub, by host, in any form the registry
+ * may give: http or https, www, any case, git+ or git@, or a path below the
+ * repository. Decides only the BACKLOG.md note; API paths use githubRepository.
+ */
+export function onGitHub(url: string): boolean {
+  return /^(?:git\+)?(?:https?:\/\/|git@)?(?:www\.)?github\.com[/:]/i.test(
+    url.trim(),
+  );
 }
 
 const GITHUB_REPO =
@@ -126,7 +141,7 @@ export interface ReviewFile {
 
 /**
  * Registry and repository text is untrusted and ends up in drafts a person
- * copies into a Beads task: keep it to one line of bounded length.
+ * copies into a GitHub issue: keep it to one line of bounded length.
  */
 export function clean(text: string, max = 300): string {
   // deno-lint-ignore no-control-regex
@@ -342,9 +357,10 @@ function reviewResult(
   };
 }
 
-function draftFor(a: Omit<Assessment, "draft">): BeadsTaskDraft {
+function draftFor(a: Omit<Assessment, "draft">): IssueDraft {
   const name = a.extension;
   const version = a.version ?? "unpublished";
+  const externalRef = `harvester-supply:${name}@${version}`;
   return {
     title: `Lower the adoption barriers in ${name}`.slice(0, 200),
     // Paragraphs, so the list and the last line stay apart when rendered.
@@ -354,9 +370,11 @@ function draftFor(a: Omit<Assessment, "draft">): BeadsTaskDraft {
       ...a.barriers.map((b) => `- ${b.text}`),
       "",
       "Done when a new assessment of the next published version finds none of these.",
+      "",
+      `Harvester reference: ${externalRef}`,
     ].join("\n"),
     repository: a.facts.repository,
-    externalRef: `harvester-supply:${name}@${version}`,
+    externalRef,
   };
 }
 
@@ -426,7 +444,7 @@ export function assess(
   return { ...found, draft: barriers.length ? draftFor(found) : null };
 }
 
-/** The supply-side report: barriers per extension, then the task drafts. */
+/** The supply-side report: barriers per extension, then the issue drafts. */
 export function renderSupply(
   assessments: Assessment[],
   unreadable: string[],
@@ -443,7 +461,7 @@ export function renderSupply(
     "",
     `Taken ${now}. Own collectives only: ${
       collectives.map((c) => `@${c}`).join(", ") || "none"
-    }. Read from the registry and each repository's swamp-extension-review files. Harvester created no task and changed nothing.`,
+    }. Read from the registry and each repository's swamp-extension-review files. Harvester opened no issue and changed nothing.`,
     "",
     "| Extension | Version | Barriers |",
     "| --- | --- | --- |",
@@ -463,9 +481,9 @@ export function renderSupply(
     );
   }
   if (unreadable.length || unchecked.length) out.push("");
-  out.push("## Beads task drafts", "");
+  out.push("## GitHub issue drafts", "");
   out.push(
-    "One draft per extension with barriers. Harvester created none of them and ran no bd command. Review each, then create the ones you want yourself, in the repository named, after checking that no task there already has the external reference.",
+    "One draft per extension with barriers. Harvester opened none of them and ran no gh command. Review each, then open the ones you want yourself, in the repository named, after searching its issues for the external reference.",
     "",
   );
   for (const a of sorted) {
@@ -475,9 +493,17 @@ export function renderSupply(
       "",
       `Repository: ${
         a.draft.repository ??
-          "none in the registry. Find the extension's repository before creating the task."
+          "none in the registry. Find the extension's repository before opening the issue."
       }`,
       "",
+    );
+    if (a.draft.repository && !onGitHub(a.draft.repository)) {
+      out.push(
+        "Not on GitHub, so it can't be an issue there: send this draft to the portfolio manager for BACKLOG.md.",
+        "",
+      );
+    }
+    out.push(
       `External reference: ${a.draft.externalRef}`,
       "",
       a.draft.description,
