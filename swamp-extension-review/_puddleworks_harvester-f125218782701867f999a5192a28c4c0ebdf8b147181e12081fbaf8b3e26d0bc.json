@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/harvester",
+  "version": "2026.12.18.5",
+  "reviewedAt": "2026-12-18T18:16:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: the whole change adds only fixed strings (the BACKLOG.md note at extensions/models/_lib/supply.ts:500-505, the reference line in draftFor) and a pure host check, onGitHub (supply.ts:108-117). No new input, log field or stored field carries a token. Harvester still runs no gh, so it never touches GH_TOKEN; the README's gh commands run with the reader's own credentials. No findings."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: the only log change is the wording of the assessSupply summary (extensions/models/harvester.ts:1304, \"GitHub issue draft(s)\") with the same structured properties. f29704c changes no logging. No findings; older logging items stay in harvester#22."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: onGitHub (extensions/models/_lib/supply.ts:113-117) is a regex test on url.trim() and cannot throw, including on non-URLs and the empty string (probed). A null repository skips the note branch (supply.ts:500) and keeps the \"none in the registry\" text. The README (README.md:340-341) and ADR 0009:52-56 now say an error from step 1 means nothing was checked; I confirmed gh exits 1 with \"Could not resolve to a Repository\" for the README's literal acme/tool example, so a reader sees an error rather than an empty list. No findings."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Ran `deno check extensions/models/`: exit 0. Ran `deno test --allow-read extensions/models/ tools/`: ok | 141 passed | 0 failed (731ms). New or tightened: supply_test.ts:240-310 (GitLab and Amp drafts get the exact note at line 4 of their section, External reference at line 6, the GitHub and null drafts do not, \"ran no gh command\" present) and supply_test.ts:512-535 (onGitHub on ten GitHub forms and four non-GitHub ones, including github.com.evil.example and notgithub.com). Mutations on a throwaway copy (deleted). Caught: note only for Amp, changed note text, dropped \"ran no gh command\", note moved after the External reference line, and in onGitHub removing the i flag, the ^ anchor, the [/:] separator, www, git+, git@, http, or the colon separator; each failed 1 test. All four survivors of my previous review are now caught. Survived: (1) reverting the report's condition to `!githubRepository(...)` (supply.ts:500), that is, the MEDIUM fix itself: every repository in the report test is either https://github.com/o/r or a non-GitHub host, so the report test cannot tell the two functions apart, and only the unit test of onGitHub covers the new forms. LOW. Fix (S): give one draft in supply_test.ts:240 a repository such as http://www.GitHub.com/pw/x.git and assert it gets no note. (2) removing url.trim(): harmless, since parseSupply already trims through clean() (supply.ts:146-150). Not covered: the README's gh command (no test pins README.md:329); a README test like harvester_test.ts:953 could pin `gh issue list` and `--state all`. LOW."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked the duplicate guard. README.md:329 is now `gh issue list --repo acme/tool --state all --search '\"harvester-supply:@acme/tool@2026.11.20.1\"'`, matching ADR 0009:52-56. I ran it with gh 2.106.1 against puddle-works/harvester. The real reference \"harvester-supply:@puddleworks/harvester@2026.12.18.5\" returned [] with exit 0, and GH_DEBUG showed gh passes the query verbatim (`( \"harvester-supply:@puddleworks/harvester@2026.12.18.5\" ) repo:puddle-works/harvester type:issue`). Colon phrases from real bodies: \"harvester.ts:878\" found open #22, \"harvester.ts:879\" found nothing, and \"report.ts:77\" found closed #20 with --state all but nothing without it, so --state all is needed and works. The old `gh search issues` form still exits 1, as the README now warns (README.md:341-343). The previous BLOCKING finding is fixed. LOW: a phrase search is a token match, so the reference for version 1.0 also matches an issue for 1.0.1; the README already says to check a loose match by eye. LOW (kept): a newly opened issue can lag in search, already documented. LOW: gh issue list shows 30 results by default; a match is still listed first, so no change is needed."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: the stored draft keeps the same four fields and types (supply.ts:65-80, harvester.ts:619-624). The BACKLOG.md note is now decided by onGitHub (supply.ts:113-117, used only at supply.ts:500); githubRepository still decides API paths, unchanged. Probed onGitHub: true for https, http, www, any case, .git, trailing slash, /tree/..., #readme, git+https, git@github.com:, github.com/o/r, a leading space and a port; false for ampcode.com, gitlab.com, github.com.evil.example, github.company.com, evilgithub.com, gist.github.com, api.github.com, punycode lookalikes, and https://github.com@evil.example/ (userinfo, rejected because @ is not / or :). The previous MEDIUM is fixed. LOW: `https://github.com:443@evil.example/x` and `https://github.com:x@evil.example/` return true although the host is evil.example, because the regex accepts `:` after github.com and then stops; such a draft gets no BACKLOG.md note. The impact is only a missing advisory line, since the full URL is still printed and nothing is fetched or run from it. LOW: `ssh://git@github.com/o/r.git`, `https://user@github.com/o/r` and bare `https://github.com` return false and get the note wrongly. Smallest fix (S) for both: parse with `new URL` (after mapping git@host: to ssh://) and compare the lowercased hostname, minus www., to github.com."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: no new process, file, fetch or clone. Commands remain swamp (harvester.ts:198, 253) and git (harvester.ts:473): the three deno-command warnings are at the same lines as in fe27846 and unchanged. They were accepted for 2026.12.18.4 only, so Mark needs to accept them again for this release. No findings."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: manifest.yaml bumps to 2026.12.18.5; the published README (manifest.yaml:13) has the \"GitHub issue drafts\" section with the corrected step 1 (README.md:329) and the explanation of why gh search issues is not used (README.md:337-343). The previous BLOCKING finding is fixed and verified by running the command. LOW (kept, not new to this release): the README tells the reader to single-quote the title and reference, but a registry name (NAME at extensions/models/_lib/harvest.ts:270 allows any non-space, non-slash character) or a version can contain a single quote, double quote or $( ), which draftFor keeps, so a copied value can break out of the shell quotes, and a double quote also breaks the search phrase. Fix (S): tell the reader to check the values contain no quotes, or have draftFor refuse such characters in the reference. LOW (kept): free registry text in a deprecation or yank reason (supply.ts:424-434) can carry @user mentions or #123 links that notify people once it is an issue body; `@collective/name` is not linked (checked earlier with GitHub's markdown API). Fix: mention it in the README review step. LOW: README.md:343 ends a sentence mid-line and the next starts on a short new line; it renders as one paragraph, cosmetic only."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: SupplySchema (harvester.ts:600-626) is unchanged from fe27846; draft is still {title, description, repository nullable, externalRef} strings, so Beads-shaped and GitHub-issue drafts both parse. No findings."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: supply and supplyReport keep lifetime infinite and garbageCollection 52 (harvester.ts:724-745); only descriptions changed. No findings."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: assessSupply still writes its supply resource and its report and nothing else (harvester_test.ts:1047). Harvester opens no issue by design (ADR 0009 Decision). No findings."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: no new external call, so no new preflight. The commands test (harvester_test.ts:1100-1117) still fails if a command other than swamp or git is added. The README now tells the reader that an error from step 1 means stop (README.md:340-341), which is the human preflight for opening an issue. No findings."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: instance names unchanged (supply, supply-md at harvester.ts:1301). No findings."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: no new reads. The reference line adds about 30 to 200 characters to the body; every barrier text is bounded by clean (supply.ts:146-150) except the review-unreadable list of broken file names (supply.ts:291-295), which has no limit on count (not new). LOW (kept): a repository with very many broken review files could push the body over GitHub's 65,536-character limit, and trimming it by hand would lose the reference at the end. Fix (S): cap that list, for example the first 20 names and a count. Not verified against a real repository."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Release 2026.12.18.5, reviewed at f29704c424f45367b1bc2df228458aba91b49301 (diff fe27846..f29704c). Checked: model.version and manifest are 2026.12.18.5 (harvester.ts:631, manifest.yaml:3); the pass-through upgrade entry is at harvester.ts:709-714 and harvester_test.ts:947 fails if it is removed (mutation caught last round, code unchanged since). Older stored drafts still parse because the schema is unchanged. Docs: ADR 0006 is marked superseded, ADR 0002 and 0008 have status lines, ADR 0009:28-30 now keeps the code span on one line, ADR 0009:30-34 describes the note by host, which matches onGitHub, and ADR 0009:52-56 matches the README's search. LOW: ADR 0009 status (docs/adr/0009-supply-drafts-are-github-issues.md:5-9) still says Proposed and must be updated on merge."
+    }
+  ]
+}
