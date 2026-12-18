@@ -59,7 +59,28 @@ function callStatus(call: CapabilityCall, answers: string[]): string {
   return from +
     (answers.length === 0
       ? "Open. No candidate has answered yet."
-      : `Open. Answered by ${answers.join(", ")}.`);
+      : `Open. Answered by ${answers.join(", ")}.`) +
+    inCapture(call);
+}
+
+/** What checkCapture last found, as a sentence; blank before it ran. */
+function inCapture(call: CapabilityCall): string {
+  const check = call.capture;
+  if (!check) return "";
+  const r = check.request;
+  const ref = r ? `#${r.number ?? r.id} "${r.title}" (${r.status})` : "";
+  switch (check.outcome) {
+    case "added":
+      return ` In Capture as ${ref}: ${call.platform} is one of its requesters.`;
+    case "possible":
+      return ` Possibly in Capture as ${ref}, score ${
+        r!.score
+      }: a person decides.`;
+    case "none":
+      return " Not in Capture yet: a person decides whether to log it.";
+    case "failed":
+      return ` Capture couldn't be asked: ${check.error}`;
+  }
 }
 
 /** The calls an adopted capability led to: the diagram's 6→0 arrow. */

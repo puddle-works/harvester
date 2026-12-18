@@ -8,33 +8,33 @@ transfers, publishes, contacts anyone or requires teams to use an offering.
 
 The source is the harvesting diagram on printed page 69 of the
 [ProductTank Auckland slides][slides]. The [talk][talk] describes negotiation
-and "shaking hands" at 54:22, the platform's choice to adopt at 56:03, consumers'
-independent choice to use it at 56:36, and active knowledge diffusion at 1:00:55.
-The evidence fields below are this implementation's way of recording those
-activities, not a checklist prescribed by Skelton.
+and "shaking hands" at 54:22, the platform's choice to adopt at 56:03,
+consumers' independent choice to use it at 56:36, and active knowledge diffusion
+at 1:00:55. The evidence fields below are this implementation's way of recording
+those activities, not a checklist prescribed by Skelton.
 
 ## Where Harvester fits
 
 Puddle Works runs one loop: **Discover → Assess → Improve → Distribute →
 Adopt**. Skelton's stages sit inside it:
 
-| Loop step | Skelton's stages in Harvester |
-| --- | --- |
-| Discover | 0 Call for capabilities and 1 Candidate |
-| Assess | 2 Value proposition, plus the platform's inspection |
-| Improve | inside 5 Collaboration: the trial feedback and resulting changes |
-| Distribute | 3 Showcase, plus the offering the platform runs |
-| Adopt | 4 Stewardship to 6: the trial and the adoption decision |
+| Loop step  | Skelton's stages in Harvester                                    |
+| ---------- | ---------------------------------------------------------------- |
+| Discover   | 0 Call for capabilities and 1 Candidate                          |
+| Assess     | 2 Value proposition, plus the platform's inspection              |
+| Improve    | inside 5 Collaboration: the trial feedback and resulting changes |
+| Distribute | 3 Showcase, plus the offering the platform runs                  |
+| Adopt      | 4 Stewardship to 6: the trial and the adoption decision          |
 
 The loop then starts again: an adopting team's new needs become a new call at
 stage 0. The adopted record itself stays at stage 6. Post the new call with
 `follows=` naming the adopted extension that led to it (see
 [Following on from an adoption](#following-on-from-an-adoption)).
 
-Harvester is for when one team builds something and a different team adopts
-it. It is not for a team of one: with only one team there is nobody to harvest
-from, and `track` refuses when the same team is named on both sides. An
-organisation grows into it:
+Harvester is for when one team builds something and a different team adopts it.
+It is not for a team of one: with only one team there is nobody to harvest from,
+and `track` refuses when the same team is named on both sides. An organisation
+grows into it:
 
 1. **One team** uses Capture and Factory. Harvester is invisible.
 2. **Several teams** need a read-only view of what already exists. That is
@@ -46,23 +46,24 @@ organisation grows into it:
 
 ## Stages
 
-| Stage | Name | Evidence |
-| --- | --- | --- |
-| 0 | Call for capabilities | A platform posts a call with `call`, before any extension exists. A tracked extension moves on once it `answer`s an open call, or links an outside request in `requestRef`. |
-| 1 | Candidate | `discoveryNotes`: source team, how it was found, follow-up owner/action. `flowEvidence`: a demonstrated improvement to flow or reduced effort. |
-| 2 | Value proposition | `valueStatement`: wider value, beneficiaries, incentives to share, stewardship costs and how to assess benefit. |
-| 3 | Showcase | A `showcase` record and `interest` from prospective consumers or platforms, with their feedback. A steward need not be agreed yet. |
-| 4 | Negotiate stewardship | Named `platform` and `steward`, `negotiationNotes`, `inspectionNotes` saying what the platform inspected and found, `collaborationAgreement` recording the terms of a trial (scope and care responsibilities), and each party's own agreement to those terms (`agree to=collaboration`). |
-| 5 | Collaboration and possible adoption | `collaborationNotes` covering trial feedback and the originating team's needs. Adoption additionally requires a current inspection, `adoptionAgreement` terms with each party's own agreement (`agree to=adoption`), agreed stewardship, `credit` recording the value recognised and attributing it back to the original grouping, and `offeringRef` linking a usable offering, documentation and support. |
-| 6 | Re-commoned (local interpretation) | An explicit adoption decision has been recorded. Use `reuseNotes` to review voluntary uptake, feedback and outcomes, including no uptake. |
+| Stage | Name                                | Evidence                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | Call for capabilities               | A platform posts a call with `call`, before any extension exists. A tracked extension moves on once it `answer`s an open call, or links an outside request in `requestRef`.                                                                                                                                                                                                                                |
+| 1     | Candidate                           | `discoveryNotes`: source team, how it was found, follow-up owner/action. `flowEvidence`: a demonstrated improvement to flow or reduced effort.                                                                                                                                                                                                                                                             |
+| 2     | Value proposition                   | `valueStatement`: wider value, beneficiaries, incentives to share, stewardship costs and how to assess benefit.                                                                                                                                                                                                                                                                                            |
+| 3     | Showcase                            | A `showcase` record and `interest` from prospective consumers or platforms, with their feedback. A steward need not be agreed yet.                                                                                                                                                                                                                                                                         |
+| 4     | Negotiate stewardship               | Named `platform` and `steward`, `negotiationNotes`, `inspectionNotes` saying what the platform inspected and found, `collaborationAgreement` recording the terms of a trial (scope and care responsibilities), and each party's own agreement to those terms (`agree to=collaboration`).                                                                                                                   |
+| 5     | Collaboration and possible adoption | `collaborationNotes` covering trial feedback and the originating team's needs. Adoption additionally requires a current inspection, `adoptionAgreement` terms with each party's own agreement (`agree to=adoption`), agreed stewardship, `credit` recording the value recognised and attributing it back to the original grouping, and `offeringRef` linking a usable offering, documentation and support. |
+| 6     | Re-commoned (local interpretation)  | An explicit adoption decision has been recorded. Use `reuseNotes` to review voluntary uptake, feedback and outcomes, including no uptake.                                                                                                                                                                                                                                                                  |
 
 The diagram does not define node 6. This implementation uses it to record an
 agreed adoption and shared offering; it does not claim that Skelton defined
-"re-commoned" as stage 6. The innovation cycle leads to new calls and candidates,
-not to erasing an adopted capability's agreement, attribution and history.
+"re-commoned" as stage 6. The innovation cycle leads to new calls and
+candidates, not to erasing an adopted capability's agreement, attribution and
+history.
 
-These are evidence records, not electronic signatures. Harvester checks that
-the records exist; a person must verify their content.
+These are evidence records, not electronic signatures. Harvester checks that the
+records exist; a person must verify their content.
 
 ## Shaking hands
 
@@ -88,18 +89,18 @@ the agreed terms and `credit` are kept as agreed and cannot be rewritten;
 ## Decisions and optional use
 
 Stage describes the activity; `outcome` is `active`, `deferred`, `declined`,
-`adopted` or `retired`. Use `decide` with a reason to defer or decline at any pre-adoption
-stage. These are legitimate outcomes, not missing evidence. The current owner
-retains care. Resume with `outcome=active` and a reason; earlier evidence and the
-decision history remain available.
+`adopted` or `retired`. Use `decide` with a reason to defer or decline at any
+pre-adoption stage. These are legitimate outcomes, not missing evidence. The
+current owner retains care. Resume with `outcome=active` and a reason; earlier
+evidence and the decision history remain available.
 
 Use `decide` with `outcome=adopted` at stage 5 once the agreement and offering
 evidence are present. It records stage 6. Neither `record decision=...` nor a
 registry label constitutes an adoption decision. `advance` handles activities
 0–5 only; it cannot adopt or reset stage 6.
 
-Skelton expects technology "to disappear in a short space of time" (58:43).
-When the platform stops offering an adopted capability, use `decide` with
+Skelton expects technology "to disappear in a short space of time" (58:43). When
+the platform stops offering an adopted capability, use `decide` with
 `outcome=retired` and a reason. Only an adopted capability can be retired;
 before adoption use `deferred` or `declined`. A retired record keeps its stage,
 agreement, attribution and history, takes no new agreements, and cannot be
@@ -161,25 +162,26 @@ team's. It only reads the registry entry, to check the name exists; it never
 changes, contacts or publishes anything. Name the team that built it
 (`sourceTeam`) and the team adopting it (`adoptingTeam`), or the open call it
 answers (`call`), whose platform is then the adopting team; given both, they
-must match. The same team on
-both sides is refused: that isn't a harvest.
+must match. The same team on both sides is refused: that isn't a harvest.
 
 `report` and `assessSupply` read your username and collectives with
-`swamp auth whoami`, to list your own collectives. No email or name is stored.
-A collective token works too: it has no username, so its own collective is
-used.
+`swamp auth whoami`, to list your own collectives. No email or name is stored. A
+collective token works too: it has no username, so its own collective is used.
 
 Harvester reads the registry by running `swamp auth whoami` and
 `swamp extension info` as subprocesses, so `swamp` must be on your `PATH`.
-`report` and `assessSupply` also run `swamp extension search --collective
-<own-collective>`: one listing per collective, with pages of 100 when needed.
-`assessSupply` then runs `swamp extension info` once per listed extension and
-reads review files from GitHub over HTTPS. For an Amp-hosted repository it runs
-`git clone`, `git ls-tree` and `git cat-file` (below). Those are the only
-commands it runs. Tracked extension
-names must match `@collective/name` before they are passed to one.
+`report` and `assessSupply` also run
+`swamp extension search --collective
+<own-collective>`: one listing per
+collective, with pages of 100 when needed. `assessSupply` then runs
+`swamp extension info` once per listed extension and reads review files from
+GitHub over HTTPS. For an Amp-hosted repository it runs `git clone`,
+`git ls-tree` and `git cat-file` (below). Those are the only commands it runs.
+Tracked extension names must match `@collective/name` before they are passed to
+one.
 
-Inside a swamp repository (create one with `swamp repo init` if you don't have one), pull the extension and create its model once:
+Inside a swamp repository (create one with `swamp repo init` if you don't have
+one), pull the extension and create its model once:
 
 ```sh
 swamp extension pull @puddleworks/harvester
@@ -202,28 +204,28 @@ swamp model method run harvester untrack --input extension=@acme/tool   # older 
 swamp workflow run @puddleworks/harvester-weekly   # weekly: refresh, then report
 ```
 
-The commands illustrate separate actions, not a complete walkthrough: record
-the table's evidence before advancing or adopting. The steward has no default;
-it must be agreed before leaving stage 4.
+The commands illustrate separate actions, not a complete walkthrough: record the
+table's evidence before advancing or adopting. The steward has no default; it
+must be agreed before leaving stage 4.
 
 `report` writes two files: markdown (`report`, instance `weekly`) and HTML
 (`reportHtml`, instance `weekly-html`). The distinct names avoid a data-instance
 collision in current Swamp; consumers of the old HTML instance `weekly` should
 switch to `weekly-html`.
 
-The HTML report redraws Skelton's diagram: his legend on the left, and the
-loop from 0 at the bottom left, up to 1 and 2, down through 3 to 5 on the right,
-and back along the bottom through 6 to 0. Each stage lists its tracked extensions
-by name, with a coloured edge and a status word. Open calls sit at stage 0.
+The HTML report redraws Skelton's diagram: his legend on the left, and the loop
+from 0 at the bottom left, up to 1 and 2, down through 3 to 5 on the right, and
+back along the bottom through 6 to 0. Each stage lists its tracked extensions by
+name, with a coloured edge and a status word. Open calls sit at stage 0.
 Deferred and declined extensions remain at their stage with explicit labels;
 stage 6 is labelled as the local interpretation. A stage with more than five
 names folds the rest into "+N more". The team and platform bands are the
-diagram's context only; Harvester records the team that built each extension
-and the team adopting it, not where they sit on the diagram. Each extension's
+diagram's context only; Harvester records the team that built each extension and
+the team adopting it, not where they sit on the diagram. Each extension's
 evidence starts with "Source team: … Adopting team: …", or "Teams not named."
-for records made before teams were named. Select a name to jump to its evidence or decision notes.
-Screens narrower than 1280 px use a vertical stage list with the legend text
-under each stage.
+for records made before teams were named. Select a name to jump to its evidence
+or decision notes. Screens narrower than 1280 px use a vertical stage list with
+the legend text under each stage.
 
 The report shows every extension tracked with named teams, whichever collective
 it lives in. All other extensions in your own collectives appear under **Not yet
@@ -232,13 +234,13 @@ automatically tracked. Totals include the union of registry listings and tracked
 records, including tracked extensions no longer listed. Records made before
 teams were named were tracked under the old own-collective rule, so they are
 shown only while you still belong to their collective; the others are omitted,
-not deleted.
-If a listing fails, the report shows scoped tracked records with an explicit
-unknown inventory count. If identity cannot be verified, reporting fails without
-writing new reports. Calls are local records, not a collective registry search.
+not deleted. If a listing fails, the report shows scoped tracked records with an
+explicit unknown inventory count. If identity cannot be verified, reporting
+fails without writing new reports. Calls are local records, not a collective
+registry search.
 
-Ready means the evidence supports the next activity or decision, not an obligation
-to adopt. Registry pull counts remain supporting context only.
+Ready means the evidence supports the next activity or decision, not an
+obligation to adopt. Registry pull counts remain supporting context only.
 
 A second `refresh` on the same UTC day adds no reading, so a rerun is safe.
 
@@ -265,9 +267,9 @@ may stop another team adopting it. It uses only facts that already exist:
   labels, last update (180 days or more counts as stale), deprecation and yanks;
 - the repository's `swamp-extension-review/*.json` rubrics: whether the
   published version was reviewed, and any verdict other than `pass` or `na` in
-  its latest review (such as `issue`, `fail`, or an unfinished `pending`). A review file that isn't a valid
-  rubric (not JSON, no version, too large, or a folder or link named `.json`)
-  is a barrier of its own, naming the file.
+  its latest review (such as `issue`, `fail`, or an unfinished `pending`). A
+  review file that isn't a valid rubric (not JSON, no version, too large, or a
+  folder or link named `.json`) is a barrier of its own, naming the file.
 
 ```sh
 swamp model method run harvester assessSupply
@@ -283,12 +285,12 @@ that extension's own repository, kept in [Beads][beads]. It is not a Capture
 request: Capture is for new functionality. For each extension with barriers,
 `assessSupply` drafts one Beads task with four fields:
 
-| Field | What it holds |
-| --- | --- |
-| `title` | "Lower the adoption barriers in `<extension>`" |
-| `description` | The barriers, then "Done when a new assessment of the next published version finds none of these." |
-| `repository` | The extension's repository, as the registry gives it. This is where the task goes. It is empty when the registry links none; the report says so and you find the repository yourself. |
-| `externalRef` | `harvester-supply:<extension>@<version>`. One version always gets the same reference, and a new version gets a new one. |
+| Field         | What it holds                                                                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`       | "Lower the adoption barriers in `<extension>`"                                                                                                                                        |
+| `description` | The barriers, then "Done when a new assessment of the next published version finds none of these."                                                                                    |
+| `repository`  | The extension's repository, as the registry gives it. This is where the task goes. It is empty when the registry links none; the report says so and you find the repository yourself. |
+| `externalRef` | `harvester-supply:<extension>@<version>`. One version always gets the same reference, and a new version gets a new one.                                                               |
 
 A draft looks like this in the report:
 
@@ -299,9 +301,11 @@ Repository: https://github.com/acme/tool
 
 External reference: harvester-supply:@acme/tool@2026.11.20.1
 
-Harvester's supply-side assessment of @acme/tool 2026.11.20.1 found what may stop another team adopting it:
+Harvester's supply-side assessment of @acme/tool 2026.11.20.1 found what may
+stop another team adopting it:
 
-- No licence in the registry, so another team can't tell whether they may reuse it.
+- No licence in the registry, so another team can't tell whether they may reuse
+  it.
 - No labels, so it is hard to find by searching the registry.
 
 Done when a new assessment of the next published version finds none of these.
@@ -327,8 +331,7 @@ Beads does not refuse a second task with the same external reference, so step 1
 is what stops a duplicate. `--all` includes closed tasks. Keep the single
 quotes: the title and reference come from the registry, and single quotes stop
 your shell treating any part of them as a command. The flags are those of bd
-1.3.4. The repository needs Beads set up already; Harvester does not check
-that.
+1.3.4. The repository needs Beads set up already; Harvester does not check that.
 
 ### Where review rubrics are read from
 
@@ -343,23 +346,56 @@ Review rubrics are read from where the registry says the repository is:
 - **Amp-hosted** (`https://ampcode.com/@namespace/name`): a shallow clone
   without a checkout or file contents, with your own git credentials, into a
   temporary directory that is removed afterwards. Only the review files'
-  contents are then fetched. If the clone fails, the barrier says the
-  repository is Amp-hosted and couldn't be read.
+  contents are then fetched. If the clone fails, the barrier says the repository
+  is Amp-hosted and couldn't be read.
 - **Anywhere else**: not tried. The barrier names the host and says Harvester
   can only read GitHub and Amp-hosted repositories.
 
 Each network read times out after 15 seconds and each git command after 60.
 Review files over 1 MB are not read, and at most 20 are read per repository.
 Text taken from review files and the registry is reduced to one line before it
-goes into a draft, so it can't add sections to the markdown you copy from. It
-is still someone else's text: read a draft before you create a task from it.
+goes into a draft, so it can't add sections to the markdown you copy from. It is
+still someone else's text: read a draft before you create a task from it.
 
 Unauthenticated GitHub allows 60 requests an hour, about two assessments of a
 25-extension collective (fewer if many repositories have no review folder). If
 GitHub refuses a read (rate limit or outage) or a read times out, that
 extension's review is marked "not checked this run" in the report and adds no
-barrier: run again later. MARSH records are not read (see
-ADR 0002).
+barrier: run again later. MARSH records are not read (see ADR 0002).
+
+## Is it already in Capture?
+
+A call is a need someone has. Before anyone logs it in [Capture][capture] as a
+new request, `checkCapture` asks Capture whether it is already there. If it is,
+Harvester adds the call's platform to that request as one more person asking for
+it. One request then gathers everyone who wants it, and the most wanted needs
+stand out, instead of the same need sitting in Capture several times.
+
+```sh
+swamp model method run harvester checkCapture --input call=secrets-in-history
+```
+
+It runs Capture's `find_similar` with the call's need, then:
+
+- **A close match** (score at least `minScore`, 0.8 unless you set it): it runs
+  Capture's `add_requester` on that request, naming the call's platform, with
+  `harvester:<call id>` as the reference and the need as the note. Running it
+  again adds nobody twice.
+- **A weaker match**: it records the request as a possible match and adds
+  nobody. A person decides.
+- **No match**: it records that, and a person decides whether to log a new
+  request. Harvester never logs one itself.
+
+The report shows what it found on each call, such as "In Capture as #9 …
+Payments platform is one of its requesters" or "Not in Capture yet: a person
+decides whether to log it."
+
+It needs a Capture behavior in the same swamp repository (`capture=` names it,
+`capture` by default) of a version with `find_similar`, and someone acting in it
+who is a builder there (`as=`, or Capture's `defaultAs`). If Capture isn't there
+or fails, the call records why and nothing else changes. This is the only thing
+Harvester changes outside its own records
+([ADR 0008](docs/adr/0008-check-capture-before-a-new-request.md)).
 
 ## Reaching an owner
 
@@ -374,11 +410,11 @@ lists open calls nobody has answered yet. A call cannot be edited or reopened:
 close it with a reason and post a new one. A recorded adoption cannot be
 withdrawn, only retired with a reason. Another team's extension is tracked
 read-only: Harvester never changes it, opens pull requests on it or contacts its
-owners.
-`discoveryNotes` connects nominations to conferences, communities and outreach;
-Harvester does not conduct those activities or automatically enrol search results.
-Those discovery and ownership boundaries are implementation limits, not rules
-from Skelton. No collective membership or publishing authority is changed.
+owners. `discoveryNotes` connects nominations to conferences, communities and
+outreach; Harvester does not conduct those activities or automatically enrol
+search results. Those discovery and ownership boundaries are implementation
+limits, not rules from Skelton. No collective membership or publishing authority
+is changed.
 
 The registry keeps only a lifetime `pullCount`, so trends come from the weekly
 readings and cannot be backfilled. Every swamp command needs an account.
@@ -393,10 +429,10 @@ Records from before inspections and the two-step handshake have neither, so a
 trial or adoption in progress needs `inspectionNotes` and each party's `agree`
 before it can move on. Existing agreement text is kept as the terms; it is not
 read as either party's agreement. Records made before teams were named have
-neither team and report "Teams not named."; this version has no way to add
-teams to them afterwards. Historical
-cycle numbers remain stored, but stage 6 no longer increments them or resets
-evidence. No previously erased cycle evidence can be reconstructed by this change.
+neither team and report "Teams not named."; this version has no way to add teams
+to them afterwards. Historical cycle numbers remain stored, but stage 6 no
+longer increments them or resets evidence. No previously erased cycle evidence
+can be reconstructed by this change.
 
 A supply-side assessment stored before 2026.12.04.1 holds drafts in the old
 Capture shape. The next `assessSupply` run writes Beads task drafts.
@@ -408,5 +444,6 @@ Significant design decisions are recorded as ADRs in the repository's
 folder. They are not part of the published extension.
 
 [beads]: https://github.com/gastownhall/beads
+[capture]: https://github.com/puddle-works/puddleworks-capture
 [slides]: https://speakerdeck.com/matthewskelton/platform-engineering-done-well-innovation-efficiency-market-advantage-matthew-skelton-producttank-auckland
 [talk]: https://www.youtube.com/watch?v=BFCe-198Iig
