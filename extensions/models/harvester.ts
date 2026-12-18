@@ -784,7 +784,10 @@ export const model = {
     },
     checkCapture: {
       description:
-        "Ask Capture whether an open call's need is already requested there. When the closest request scores at least minScore, add the call's platform to it as a requester (sourceRef harvester:<call id>), so the need gathers its requesters instead of a repeat. A lower match or none is only recorded on the call, for a person to decide; Harvester never logs a new request. Once a call is added to a request it stays with that one: a rerun, even one where another request now scores higher or Capture can't be asked, adds it nowhere else and keeps the link. A failed add_requester is tried again on the same request next time.",
+        "Ask Capture whether an open call's need is already requested there. When the closest request scores at least minScore, add the call's platform to it as a requester (sourceRef harvester:<call id>), so the need gathers its requesters instead of a repeat. " +
+        "A lower match or none is only recorded on the call, for a person to decide; Harvester never logs a new request. " +
+        "Once a call is added to a request it stays with that one: a rerun, even one where another request now scores higher or Capture can't be asked, adds it nowhere else and keeps the link. " +
+        "A failed add_requester is tried again on the same request next time.",
       arguments: z.object({
         call: z.string().describe("The open call to check."),
         capture: z.string().default("capture").describe(
