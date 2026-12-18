@@ -105,6 +105,17 @@ export function ampRepository(url: string): string | null {
   return `https://ampcode.com/${match[1]}`;
 }
 
+/**
+ * Whether a repository URL is on GitHub, by host, in any form the registry
+ * may give: http or https, www, any case, git+ or git@, or a path below the
+ * repository. Decides only the BACKLOG.md note; API paths use githubRepository.
+ */
+export function onGitHub(url: string): boolean {
+  return /^(?:git\+)?(?:https?:\/\/|git@)?(?:www\.)?github\.com[/:]/i.test(
+    url.trim(),
+  );
+}
+
 const GITHUB_REPO =
   /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
 
@@ -486,7 +497,7 @@ export function renderSupply(
       }`,
       "",
     );
-    if (a.draft.repository && !githubRepository(a.draft.repository)) {
+    if (a.draft.repository && !onGitHub(a.draft.repository)) {
       out.push(
         "Not on GitHub, so it can't be an issue there: send this draft to the portfolio manager for BACKLOG.md.",
         "",

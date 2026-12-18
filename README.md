@@ -326,7 +326,7 @@ run these with the draft's own repository, title and external reference:
 
 ```sh
 # 1. Was this draft already turned into an issue, open or closed? If this lists one, stop.
-gh search issues --repo acme/tool --include-prs=false '"harvester-supply:@acme/tool@2026.11.20.1"'
+gh issue list --repo acme/tool --state all --search '"harvester-supply:@acme/tool@2026.11.20.1"'
 
 # 2. If not, open it.
 gh issue create --repo acme/tool \
@@ -335,8 +335,12 @@ gh issue create --repo acme/tool \
 ```
 
 GitHub does not refuse a second issue with the same text, so step 1 is what
-stops a duplicate. Search finds open and closed issues. Keep the quotes around
-the reference, so GitHub matches it as one phrase; check any loose match by eye.
+stops a duplicate. `--state all` finds open and closed issues. Keep the double
+quotes around the reference, so GitHub matches it as one phrase; check any loose
+match by eye. If step 1 prints an error, nothing was checked: don't open the
+issue until it runs cleanly. Use `gh issue list --search`, not
+`gh search issues`: gh 2.106 rewrites a search word that contains a colon, and
+every reference contains one, so `gh search issues` fails.
 A newly opened issue can take a minute or so to appear in search. Keep the
 single quotes on the title too: it comes from the registry, and single quotes
 stop your shell treating any part of it as a command. Opening an issue needs

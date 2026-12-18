@@ -10,6 +10,7 @@ import {
   assess,
   githubRepository,
   latestReview,
+  onGitHub,
   parseReview,
   parseReviewFiles,
   parseSupply,
@@ -259,27 +260,51 @@ Deno.test("the supply report shows each draft as a GitHub issue, says none was o
     null,
     NOW,
   );
+  const lab = assess(
+    parseSupply(info({
+      name: "@pw/lab",
+      license: null,
+      repository: "https://gitlab.com/pw/lab",
+    })),
+    null,
+    NOW,
+  );
   const fine = assess(
     parseSupply(info({ name: "@pw/fine" })),
     [review("2026.11.20.1", "2026-11-20T11:00:00Z")],
     NOW,
   );
-  const md = renderSupply([bare, homeless, amp, fine], [], NOW, ["pw"]);
+  const md = renderSupply([bare, homeless, amp, lab, fine], [], NOW, ["pw"]);
   const drafts = md.slice(md.indexOf("## GitHub issue drafts"));
   assert(drafts.startsWith("## GitHub issue drafts"), md);
   assert(drafts.includes("Harvester opened none"), drafts);
   assert(!md.includes("Beads") && !md.includes("bd "), md);
-  // Only the Amp-hosted draft is sent for BACKLOG.md: not the GitHub one,
-  // and not the one with no repository at all.
+  // The Amp-hosted and GitLab drafts are sent for BACKLOG.md, right under
+  // their repository line: not the GitHub one, nor the one with no repository.
+  const note =
+    "Not on GitHub, so it can't be an issue there: send this draft to the portfolio manager for BACKLOG.md.";
   const sections = drafts.split("### ").slice(1);
   const backlog = sections.filter((s) => s.includes("for BACKLOG.md"));
-  assertEquals(backlog.length, 1, drafts);
-  assert(backlog[0].startsWith("Lower the adoption barriers in @pw/amp"));
+  assertEquals(
+    backlog.map((s) => s.split("\n")[0]),
+    [
+      "Lower the adoption barriers in @pw/amp",
+      "Lower the adoption barriers in @pw/lab",
+    ],
+    drafts,
+  );
+  for (const s of backlog) {
+    const lines = s.split("\n");
+    assertEquals(lines[4], note, s);
+    assert(lines[6].startsWith("External reference: "), s);
+  }
+  assert(drafts.includes("ran no gh command"), drafts);
   assertEquals(
     drafts.split("\n").filter((l) => l.startsWith("### ")),
     [
       "### Lower the adoption barriers in @pw/amp",
       "### Lower the adoption barriers in @pw/homeless",
+      "### Lower the adoption barriers in @pw/lab",
       "### Lower the adoption barriers in @pw/tool",
     ],
   );
@@ -482,4 +507,29 @@ Deno.test("an unfinished or unexpected verdict is an open finding, not a pass", 
   assert(a.barriers[0].text.includes("api-contracts (pending)"));
   assert(a.barriers[0].text.includes("data-access (failed)"));
   assert(!a.barriers[0].text.includes("crud-completeness"));
+});
+
+Deno.test("onGitHub knows a GitHub repository in any form the registry gives", () => {
+  for (
+    const url of [
+      "https://github.com/pw/tool",
+      "https://github.com/pw/tool.git/",
+      "http://github.com/pw/tool",
+      "https://www.github.com/pw/tool",
+      "https://GitHub.com/pw/tool",
+      "https://github.com/pw/tool/tree/main/x",
+      "https://github.com/pw/tool#readme",
+      "git+https://github.com/pw/tool.git",
+      "git@github.com:pw/tool.git",
+      "github.com/pw/tool",
+    ]
+  ) assert(onGitHub(url), url);
+  for (
+    const url of [
+      "https://ampcode.com/@pw/Tool",
+      "https://gitlab.com/pw/tool",
+      "https://github.com.evil.example/pw/tool",
+      "https://notgithub.com/pw/tool",
+    ]
+  ) assert(!onGitHub(url), url);
 });
