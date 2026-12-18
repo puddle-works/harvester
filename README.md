@@ -386,7 +386,18 @@ It runs Capture's `find_similar` with the call's need, then:
   never adds the call to a second request, even when another one now scores
   higher, and a run where Capture can't be asked keeps the link too. Capture
   itself ignores the same reference on the same request, so a call is counted
-  once. To move a call to another request, do it in Capture.
+  once.
+- **If adding fails**, the call remembers the request it tried, and the next run
+  tries that same request again, never another. Capture may have saved it
+  despite the failure; trying again then changes nothing.
+- **If someone closes that request as a duplicate** in Capture, the call stays
+  with it, and the report keeps showing it as it was last seen. Capture counts
+  the call's platform on the request it repeats once it has the change in
+  puddleworks-capture PR #154.
+- **A wrong addition stays.** Capture can't yet remove or move a requester, so
+  if Harvester added a call to the wrong request, note it on that request in
+  Capture rather than adding the platform to another one by hand, which would
+  count it twice.
 - **A weaker match**: it records the request as a possible match and adds
   nobody. A person decides.
 - **No match**: it records that, and a person decides whether to log a new
@@ -399,7 +410,8 @@ decides whether to log it."
 It needs a Capture behavior in the same swamp repository (`capture=` names it,
 `capture` by default) of a version with `find_similar`, and someone acting in it
 who is a builder there (`as=`, or Capture's `defaultAs`). If Capture isn't there
-or fails, the call records why and nothing else changes. This is the only thing
+or fails, the call records why and nothing else changes; a call already added
+keeps its request, and the report adds why the last check failed. This is the only thing
 Harvester changes outside its own records
 ([ADR 0008](docs/adr/0008-check-capture-before-a-new-request.md)).
 

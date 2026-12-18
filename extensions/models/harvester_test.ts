@@ -1431,13 +1431,117 @@ Deno.test("checkCapture rerun: a Capture it can't ask keeps the request the call
     previous: addedTo9,
   });
   assertEquals(added, []);
+  assertEquals(check, { ...addedTo9, error: "timed out" });
+  assert(
+    renderReport([], "2026-12-18T12:00:00.000Z", [{
+      ...secretsCall.calls["secrets-in-history"],
+      capture: check,
+    }])
+      .includes("The last check couldn't ask Capture: timed out"),
+  );
+});
+
+Deno.test("checkCapture rerun: a request Capture no longer lists, such as one closed as a duplicate, keeps the record as it was", async () => {
+  const { added, check } = await checkCapture(
+    [{ ...match(1), id: "req-12", number: 12 }],
+    0.8,
+    { previous: addedTo9 },
+  );
+  assertEquals(added, []);
   assertEquals(check, addedTo9);
 });
 
-Deno.test("checkCapture records a failed add_requester as failed, not added", async () => {
+Deno.test("checkCapture records a failed add_requester with its request, and the next run adds to that request only", async () => {
   const { check } = await checkCapture([match(0.9)], 0.8, { addFails: true });
-  assertEquals([check.outcome, check.request], ["failed", null]);
+  assertEquals([check.outcome, check.request?.id], ["failed", "req-9"]);
   assert(check.error?.includes("add_requester refused"));
+  // Capture may have saved it: a rerun goes back to req-9, even with a
+  // better match, and never to req-12.
+  const rerun = await checkCapture(
+    [{ ...match(0.95), id: "req-12", number: 12 }, match(0.9)],
+    0.8,
+    { previous: check },
+  );
+  assertEquals(rerun.added.map((a) => a.id), ["req-9"]);
+  assertEquals([rerun.check.outcome, rerun.check.request?.id], [
+    "added",
+    "req-9",
+  ]);
+  // req-9 isn't listed at all, and adding fails again: still req-9.
+  const again = await checkCapture(
+    [{ ...match(0.95), id: "req-12", number: 12 }],
+    0.8,
+    { previous: check, addFails: true },
+  );
+  assertEquals([again.check.outcome, again.check.request?.id], [
+    "failed",
+    "req-9",
+  ]);
+  // Asking Capture fails: still req-9.
+  const down = await checkCapture(new Error("timed out"), 0.8, {
+    previous: check,
+  });
+  assertEquals([down.check.outcome, down.check.request?.id], [
+    "failed",
+    "req-9",
+  ]);
+});
+
+Deno.test("checkCapture rerun after a possible match judges afresh", async () => {
+  const possible: CaptureCheck = {
+    ...addedTo9,
+    outcome: "possible",
+    request: match(0.6),
+  };
+  const { added } = await checkCapture(
+    [{ ...match(0.9), id: "req-12", number: 12 }],
+    0.8,
+    { previous: possible },
+  );
+  assertEquals(added.map((a) => a.id), ["req-12"]);
+});
+
+Deno.test("checkCapture runs Capture in the swamp repository, and refuses a Capture name that isn't one before writing anything", async () => {
+  const { context, getWrittenResources } = createModelTestContext({
+    storedResources: { candidates: { candidates: {}, ...secretsCall } },
+  });
+  const cwds: (string | undefined)[] = [];
+  await model.methods.checkCapture.execute({
+    call: "secrets-in-history",
+    capture: "capture",
+    as: "",
+    minScore: 0.8,
+    _exec: (_args: string[], cwd?: string) => {
+      cwds.push(cwd);
+      return Promise.resolve({
+        success: true,
+        stdout: new TextEncoder().encode(JSON.stringify({
+          dataArtifacts: [{
+            name: "similar-latest",
+            attributes: {
+              format: "puddleworks.dev/capture-similar/v1",
+              matches: [],
+            },
+          }],
+        })),
+        stderr: new Uint8Array(),
+      });
+    },
+  }, { ...context, repoDir: "/work/desk" });
+  assertEquals(cwds, ["/work/desk"]);
+  const written = getWrittenResources().length;
+  await assertRejects(
+    () =>
+      model.methods.checkCapture.execute({
+        call: "secrets-in-history",
+        capture: "a b",
+        as: "",
+        minScore: 0.8,
+      }, context),
+    Error,
+    "not a behavior name",
+  );
+  assertEquals(getWrittenResources().length, written);
 });
 
 Deno.test("swampCapture runs swamp behavior run with JSON inputs in the repository, and reads similar-latest", async () => {

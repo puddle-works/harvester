@@ -32,12 +32,14 @@ import {
   answerCall,
   type Candidate,
   type CapabilityCall,
+  type CaptureCheck,
   type CaptureMatch,
   captureRef,
   closeCall,
   collectiveOf,
   decide,
   judgeMatches,
+  keptRequest,
   newCandidate,
   noConsents,
   openCall,
@@ -619,7 +621,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.18.2",
+  version: "2026.12.18.3",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -683,6 +685,12 @@ export const model = {
       toVersion: "2026.12.18.2",
       description:
         "checkCapture keeps a call with the request it was added to: a rerun never adds it to a second request, and a failed run keeps the link. It runs Capture in the swamp repository. Stored checks are unchanged.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.18.3",
+      description:
+        "checkCapture also keeps the request a failed add_requester tried, and tries it again next time; a request Capture no longer lists keeps the call's record as it was. Stored checks are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -776,7 +784,7 @@ export const model = {
     },
     checkCapture: {
       description:
-        "Ask Capture whether an open call's need is already requested there. When the closest request scores at least minScore, add the call's platform to it as a requester (sourceRef harvester:<call id>), so the need gathers its requesters instead of a repeat. A lower match or none is only recorded on the call, for a person to decide; Harvester never logs a new request. Once a call is added to a request it stays with that one: a rerun, even one where another request now scores higher or Capture can't be asked, adds it nowhere else and keeps the link.",
+        "Ask Capture whether an open call's need is already requested there. When the closest request scores at least minScore, add the call's platform to it as a requester (sourceRef harvester:<call id>), so the need gathers its requesters instead of a repeat. A lower match or none is only recorded on the call, for a person to decide; Harvester never logs a new request. Once a call is added to a request it stays with that one: a rerun, even one where another request now scores higher or Capture can't be asked, adds it nowhere else and keeps the link. A failed add_requester is tried again on the same request next time.",
       arguments: z.object({
         call: z.string().describe("The open call to check."),
         capture: z.string().default("capture").describe(
@@ -791,6 +799,9 @@ export const model = {
         _capture: z.any().optional().describe(
           "Test hook: a Capture stub.",
         ),
+        _exec: z.any().optional().describe(
+          "Test hook: runs swamp in place of the real CLI.",
+        ),
       }),
       execute: async (
         args: {
@@ -799,6 +810,7 @@ export const model = {
           as: string;
           minScore: number;
           _capture?: CapturePort;
+          _exec?: SwampExec;
         },
         context: Ctx,
       ) => {
@@ -811,42 +823,66 @@ export const model = {
         const checkedAt = new Date().toISOString();
         const sourceRef = captureRef(call);
         const previous = call.capture ?? null;
-        const wasAdded = previous?.outcome === "added";
+        const kept = keptRequest(previous);
+        // Added once already: Capture has it, and it stays with that request.
+        const alreadyAdded = previous?.outcome === "added" && kept !== null;
         const capture = args._capture ??
-          swampCapture(args.capture, args.as, { cwd: context.repoDir });
-        let check;
-        try {
-          const judged = judgeMatches(
-            await capture.similar(call.need, sourceRef),
-            args.minScore,
-            previous,
-          );
-          // Added once already: Capture has it, and it stays with that request.
-          if (judged.outcome === "added" && judged.request && !wasAdded) {
-            await capture.addRequester(judged.request.id, {
-              name: call.platform,
-              sourceRef,
-              note: call.need,
-            });
-          }
-          check = { checkedAt, ...judged, error: null };
-        } catch (e) {
+          swampCapture(args.capture, args.as, {
+            cwd: context.repoDir,
+            ...(args._exec && { exec: args._exec }),
+          });
+        const failed = (e: unknown) => {
           const error = (e instanceof Error ? e.message : String(e)).slice(
             0,
             500,
           );
-          // A failed run never forgets which request the call was added to.
-          check = wasAdded ? previous! : {
-            checkedAt,
-            outcome: "failed" as const,
-            request: null,
-            error,
-          };
           context.logger.warn("Couldn't ask Capture about call {id}: {error}", {
             id: call.id,
             error,
           });
-        }
+          return error;
+        };
+        const check = await (async (): Promise<CaptureCheck> => {
+          let matches: CaptureMatch[];
+          try {
+            matches = await capture.similar(call.need, sourceRef);
+          } catch (e) {
+            const error = failed(e);
+            // A failed run never forgets which request the call belongs to.
+            return kept
+              ? { ...previous!, error }
+              : { checkedAt, outcome: "failed", request: null, error };
+          }
+          if (kept && alreadyAdded && !matches.some((m) => m.id === kept.id)) {
+            // Closed as a duplicate, or no longer among the closest: Capture
+            // still has the call on it, so the record stays as it was.
+            context.logger.warn(
+              "Call {id}'s request {request} is no longer among Capture's matches; it stays with it",
+              { id: call.id, request: `#${kept.number ?? kept.id}` },
+            );
+            return previous!;
+          }
+          const judged = judgeMatches(matches, args.minScore, previous);
+          try {
+            if (judged.outcome === "added" && judged.request && !alreadyAdded) {
+              await capture.addRequester(judged.request.id, {
+                name: call.platform,
+                sourceRef,
+                note: call.need,
+              });
+            }
+            return { checkedAt, ...judged, error: null };
+          } catch (e) {
+            // Capture may have saved it anyway; the next run adds to the same
+            // request again, which Capture ignores if it already has it.
+            return {
+              checkedAt,
+              outcome: "failed",
+              request: judged.request,
+              error: failed(e),
+            };
+          }
+        })();
         state.calls[call.id] = { ...call, capture: check };
         context.logger.info("Call {id} in Capture: {outcome} {request}", {
           id: call.id,

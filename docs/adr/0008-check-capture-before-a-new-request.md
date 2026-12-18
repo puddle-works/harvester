@@ -7,7 +7,8 @@ Mark asked for it on 18 December 2026: "add the ability for harvester to see if
 something is already in capture so that we can gather consensus from
 requesters". Amended on branch `puck/harvester-capture-rerun` (issue #20), with
 Mark's approval of 18 December, so a call added to one request is never added
-to a second. Amends [ADR 0006](0006-supply-drafts-are-beads-tasks.md), which
+to a second, and amended again there after its review, which Mark answered
+"a" the same day. Amends [ADR 0006](0006-supply-drafts-are-beads-tasks.md), which
 kept Harvester from changing anything outside its own records.
 
 ## Context
@@ -38,10 +39,19 @@ more person or team asking for a request (Capture ADR-0033).
   rank a request higher for already listing the call). A run where Capture
   can't be asked keeps the link. Without this, a rerun added the same call to a
   second request and forgot the first, so one ask counted twice.
+- When `add_requester` fails, the call keeps the request it tried, as
+  `failed`, and the next run tries that request again and no other. Capture may
+  have saved it despite the failure, and ignores it the second time.
+- When Capture no longer lists the call's request, because it was closed as a
+  duplicate or fell out of the closest three, the call's record stays exactly
+  as it was, and a warning is logged. Capture counts a duplicate's requesters
+  on the request it repeats (Capture PR #154).
 - A weaker match is recorded as `possible` and a missing one as `none`. A person
   decides either way. Harvester never logs a new Capture request.
 - What it found is kept on the call (`capture`) and shown in the report. A
-  Capture that is missing or fails is recorded as `failed`, with the reason.
+  Capture that is missing or fails is recorded as `failed`, with the reason,
+  unless the call was already added to a request; then it keeps that request,
+  and the reason is noted beside it.
 - The only commands Harvester runs are still `swamp` and `git`. The Capture
   runs happen in the swamp repository Harvester runs in.
 
@@ -54,7 +64,9 @@ more person or team asking for a request (Capture ADR-0033).
   `possible` matches.
 - The person Harvester acts as must be a builder in Capture's people list.
 - A call stays with the first request it was added to, even if Capture later
-  has a better one; moving it is done by a person in Capture. Harvester can add
+  has a better one. Capture can't yet remove or move a requester, so a wrong
+  addition stays; a person notes it on that request rather than adding the
+  platform elsewhere by hand, which would count it twice. Harvester can add
   a requester to a request of any status, including a declined or withdrawn
   one, as an answer too.
 - Calls stored before this version load with no check, and nothing else about
