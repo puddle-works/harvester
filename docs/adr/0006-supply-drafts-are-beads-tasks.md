@@ -2,8 +2,10 @@
 
 ## Status
 
-Accepted, 4 December 2026 (Mark's decision IMH, option a). Replaces the draft
-shape in ADR 0002; the rest of ADR 0002 stands.
+Superseded by [ADR 0009](0009-supply-drafts-are-github-issues.md), 18 December
+2026: the drafts are now GitHub issues, as Mark stopped using Beads. Accepted 4
+December 2026 (Mark's decision IMH, option a). Replaced the draft shape in ADR
+0002; the rest of ADR 0002 stands.
 
 ## Context
 
