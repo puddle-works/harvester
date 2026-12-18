@@ -13,6 +13,10 @@
  * from an Amp-hosted repository with a shallow git clone. It drafts Beads
  * tasks and creates none: it never runs `bd`.
  *
+ * `checkCapture` asks a Capture behavior in the same repository whether a
+ * call's need is already requested, and adds the call's platform as a
+ * requester to a close match. It never logs a new request.
+ *
  * Output: a `candidates` resource holding every tracked extension, the weekly
  * `report` as a markdown file and as an HTML page, and the latest supply-side
  * assessment as the `supply` resource and the `supplyReport` markdown file.
@@ -28,9 +32,12 @@ import {
   answerCall,
   type Candidate,
   type CapabilityCall,
+  type CaptureMatch,
+  captureRef,
   closeCall,
   collectiveOf,
   decide,
+  judgeMatches,
   newCandidate,
   noConsents,
   openCall,
@@ -155,6 +162,20 @@ const CallSchema = z.object({
   closeNote: z.string().nullable(),
   // Calls posted before follows existed follow from nothing.
   follows: z.string().nullable().default(null),
+  // Calls checked against Capture before checkCapture existed have none.
+  capture: z.object({
+    checkedAt: z.string(),
+    outcome: z.enum(["added", "possible", "none", "failed"]),
+    request: z.object({
+      id: z.string(),
+      number: z.number().int().nullable(),
+      title: z.string(),
+      status: z.string(),
+      score: z.number(),
+      askedBy: z.number().int(),
+    }).nullable(),
+    error: z.string().nullable(),
+  }).nullable().default(null),
 });
 
 /** What is stored: every tracked extension by name, and the open calls. */
@@ -183,6 +204,82 @@ async function swampJson(args: string[]): Promise<Record<string, unknown>> {
     );
   }
   return JSON.parse(new TextDecoder().decode(out.stdout));
+}
+
+/**
+ * How checkCapture asks Capture, through its find_similar and add_requester
+ * methods. Tests pass a stub.
+ */
+export interface CapturePort {
+  similar(text: string, sourceRef: string): Promise<CaptureMatch[]>;
+  addRequester(
+    id: string,
+    requester: { name: string; sourceRef: string; note: string },
+  ): Promise<void>;
+}
+
+const CAPTURE_TIMEOUT_MS = 30_000;
+/** A behavior name or email; anything else never becomes an argument. */
+const BEHAVIOR_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
+
+const SimilarSchema = z.object({
+  format: z.literal("puddleworks.dev/capture-similar/v1"),
+  matches: z.array(z.object({
+    id: z.string(),
+    number: z.number().int().nullable(),
+    title: z.string(),
+    status: z.string(),
+    score: z.number(),
+    askedBy: z.number().int(),
+  })),
+});
+
+/**
+ * Capture's behavior named `behavior`, run as its own swamp run with inputs
+ * as JSON, never through a shell. `as` is who acts in Capture; blank uses
+ * Capture's defaultAs.
+ */
+export function swampCapture(behavior: string, as: string): CapturePort {
+  if (!BEHAVIOR_NAME.test(behavior)) {
+    throw new Error(`'${behavior}' is not a behavior name.`);
+  }
+  const run = async (method: string, input: Record<string, unknown>) => {
+    const out = await new Deno.Command("swamp", {
+      args: [
+        "behavior",
+        "run",
+        behavior,
+        method,
+        "--input",
+        JSON.stringify(as ? { ...input, as } : input),
+        "--literal-inputs",
+        "--json",
+      ],
+      stdin: "null",
+      stdout: "piped",
+      stderr: "piped",
+      signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS),
+    }).output();
+    const dec = new TextDecoder();
+    if (!out.success) {
+      throw new Error(
+        `Capture's ${method} failed: ${dec.decode(out.stderr).slice(0, 500)}`,
+      );
+    }
+    return JSON.parse(dec.decode(out.stdout)) as { dataArtifacts?: unknown };
+  };
+  return {
+    similar: async (text, sourceRef) => {
+      const out = await run("find_similar", { text, sourceRef, max: 3 });
+      const artifact = Array.isArray(out.dataArtifacts)
+        ? out.dataArtifacts.find((a) => a?.name === "similar-latest")
+        : undefined;
+      return SimilarSchema.parse(artifact?.attributes).matches;
+    },
+    addRequester: async (id, requester) => {
+      await run("add_requester", { id, ...requester });
+    },
+  };
 }
 
 /** The real registry, read through the swamp CLI. */
@@ -646,6 +743,78 @@ export const model = {
         if (!call) throw new Error(`No call '${args.id}'.`);
         state.calls[args.id] = closeCall(call, args.note);
         context.logger.info("Closed call {id}", { id: args.id });
+        return save(context, state);
+      },
+    },
+    checkCapture: {
+      description:
+        "Ask Capture whether an open call's need is already requested there. When the closest request scores at least minScore, add the call's platform to it as a requester (sourceRef harvester:<call id>), so the need gathers its requesters instead of a repeat. A lower match or none is only recorded on the call, for a person to decide; Harvester never logs a new request. Running it again adds nobody twice.",
+      arguments: z.object({
+        call: z.string().describe("The open call to check."),
+        capture: z.string().default("capture").describe(
+          "The name of the Capture behavior in this repository.",
+        ),
+        as: z.union([z.literal(""), z.email()]).default("").describe(
+          "Who acts in Capture: a builder in its people list. Blank: Capture's defaultAs.",
+        ),
+        minScore: z.coerce.number().min(0.5).max(1).default(0.8).describe(
+          "The lowest match score that adds the requester. Below it, the match is recorded as possible.",
+        ),
+        _capture: z.any().optional().describe(
+          "Test hook: a Capture stub.",
+        ),
+      }),
+      execute: async (
+        args: {
+          call: string;
+          capture: string;
+          as: string;
+          minScore: number;
+          _capture?: CapturePort;
+        },
+        context: Ctx,
+      ) => {
+        const state = await load(context);
+        const call = Object.hasOwn(state.calls, args.call)
+          ? state.calls[args.call]
+          : undefined;
+        if (!call) throw new Error(`No call '${args.call}'.`);
+        if (call.closedAt) throw new Error(`Call '${args.call}' is closed.`);
+        const checkedAt = new Date().toISOString();
+        const sourceRef = captureRef(call);
+        let check;
+        try {
+          const capture = args._capture ?? swampCapture(args.capture, args.as);
+          const judged = judgeMatches(
+            await capture.similar(call.need, sourceRef),
+            args.minScore,
+          );
+          if (judged.outcome === "added" && judged.request) {
+            await capture.addRequester(judged.request.id, {
+              name: call.platform,
+              sourceRef,
+              note: call.need,
+            });
+          }
+          check = { checkedAt, ...judged, error: null };
+        } catch (e) {
+          check = {
+            checkedAt,
+            outcome: "failed" as const,
+            request: null,
+            error: (e instanceof Error ? e.message : String(e)).slice(0, 500),
+          };
+          context.logger.warn("Couldn't ask Capture about call {id}: {error}", {
+            id: call.id,
+            error: check.error,
+          });
+        }
+        state.calls[call.id] = { ...call, capture: check };
+        context.logger.info("Call {id} in Capture: {outcome} {request}", {
+          id: call.id,
+          outcome: check.outcome,
+          request: check.request ? `#${check.request.number}` : "",
+        });
         return save(context, state);
       },
     },

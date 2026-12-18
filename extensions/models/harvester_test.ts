@@ -3,21 +3,32 @@
  *
  * Run with: make test
  */
-import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
+import {
+  assert,
+  assertEquals,
+  assertRejects,
+  assertThrows,
+} from "jsr:@std/assert@1";
 import { createModelTestContext } from "jsr:@swamp-club/swamp-testing@0.20261030.68";
 import {
+  type CapturePort,
   githubReviews,
   model,
   type RegistryPort,
   type SupplySource,
+  swampCapture,
 } from "./harvester.ts";
 import {
   addReading,
   type Candidate,
+  type CaptureCheck,
+  type CaptureMatch,
+  closeCall,
   newCandidate,
   openCall,
   type RegistryFacts,
 } from "./_lib/harvest.ts";
+import { renderReport } from "./_lib/report.ts";
 
 const facts: RegistryFacts = {
   latestVersion: "1.0.0",
@@ -1212,4 +1223,164 @@ Deno.test("assessSupply reports a broken review file as a barrier", async () => 
   assertEquals(data.assessments[0].barriers.map((b) => b.key), [
     "review-unreadable",
   ]);
+});
+
+/** A Capture stub that answers with `matches` and records each requester added. */
+function captureStub(matches: CaptureMatch[] | Error) {
+  const added: { id: string; name: string; sourceRef: string; note: string }[] =
+    [];
+  const port: CapturePort = {
+    similar: () =>
+      matches instanceof Error
+        ? Promise.reject(matches)
+        : Promise.resolve(matches),
+    addRequester: (id, r) => {
+      added.push({ id, ...r });
+      return Promise.resolve();
+    },
+  };
+  return { port, added };
+}
+
+const secretsCall = {
+  calls: {
+    "secrets-in-history": openCall(
+      {},
+      "secrets-in-history",
+      "Find secrets committed anywhere in git history",
+      "Payments platform",
+    ),
+  },
+};
+
+const match = (score: number): CaptureMatch => ({
+  id: "req-9",
+  number: 9,
+  title: "Scan git history for leaked secrets",
+  status: "draft",
+  score,
+  askedBy: 2,
+});
+
+async function checkCapture(
+  matches: CaptureMatch[] | Error,
+  minScore = 0.8,
+) {
+  const { context, getWrittenResources } = createModelTestContext({
+    storedResources: { candidates: { candidates: {}, ...secretsCall } },
+  });
+  const stub = captureStub(matches);
+  await model.methods.checkCapture.execute({
+    call: "secrets-in-history",
+    capture: "capture",
+    as: "",
+    minScore,
+    _capture: stub.port,
+  }, context);
+  const w = getWrittenResources()[0] as unknown as {
+    data: { calls: Record<string, { capture: CaptureCheck }> };
+  };
+  return {
+    added: stub.added,
+    check: w.data.calls["secrets-in-history"].capture,
+  };
+}
+
+Deno.test("checkCapture adds the call's platform to a request that already asks for its need", async () => {
+  const { added, check } = await checkCapture([match(0.8), {
+    ...match(0.6),
+    id: "req-3",
+  }]);
+  assertEquals(added, [{
+    id: "req-9",
+    name: "Payments platform",
+    sourceRef: "harvester:secrets-in-history",
+    note: "Find secrets committed anywhere in git history",
+  }]);
+  assertEquals([check.outcome, check.request?.number], ["added", 9]);
+});
+
+Deno.test("checkCapture only records a match below minScore, and adds nobody", async () => {
+  const { added, check } = await checkCapture([match(0.79)]);
+  assertEquals(added, []);
+  assertEquals([check.outcome, check.request?.score], ["possible", 0.79]);
+  const none = await checkCapture([]);
+  assertEquals([none.added, none.check.outcome], [[], "none"]);
+});
+
+Deno.test("checkCapture records a Capture it couldn't ask, and keeps the call", async () => {
+  const { added, check } = await checkCapture(new Error("model_not_found"));
+  assertEquals(added, []);
+  assertEquals(check.outcome, "failed");
+  assert(check.error?.includes("model_not_found"));
+});
+
+Deno.test("checkCapture refuses a closed call, and a behavior name that isn't one", async () => {
+  const closed = closeCall(
+    secretsCall.calls["secrets-in-history"],
+    "Met by @acme/scan",
+  );
+  const { context } = createModelTestContext({
+    storedResources: {
+      candidates: { candidates: {}, calls: { "secrets-in-history": closed } },
+    },
+  });
+  await assertRejects(
+    () =>
+      model.methods.checkCapture.execute({
+        call: "secrets-in-history",
+        capture: "capture",
+        as: "",
+        minScore: 0.8,
+      }, context),
+    Error,
+    "is closed",
+  );
+  assertThrows(
+    () => swampCapture("capture; rm -rf /", ""),
+    Error,
+    "not a behavior name",
+  );
+});
+
+Deno.test("the report says where each checked call stands in Capture", () => {
+  const call = secretsCall.calls["secrets-in-history"];
+  const at = "2026-12-18T09:00:00.000Z";
+  const md = renderReport([], at, [
+    {
+      ...call,
+      id: "a",
+      capture: {
+        checkedAt: at,
+        outcome: "added",
+        request: match(1),
+        error: null,
+      },
+    },
+    {
+      ...call,
+      id: "b",
+      capture: {
+        checkedAt: at,
+        outcome: "possible",
+        request: match(0.6),
+        error: null,
+      },
+    },
+    {
+      ...call,
+      id: "c",
+      capture: { checkedAt: at, outcome: "none", request: null, error: null },
+    },
+  ]);
+  assert(
+    md.includes(
+      'In Capture as #9 "Scan git history for leaked secrets" (draft): Payments platform is one of its requesters.',
+    ),
+  );
+  assert(md.includes("Possibly in Capture as #9"));
+  assert(md.includes("score 0.6: a person decides."));
+  assert(
+    md.includes("Not in Capture yet: a person decides whether to log it."),
+  );
 });

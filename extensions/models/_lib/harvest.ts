@@ -46,6 +46,57 @@ export interface CapabilityCall {
    * diagram's 6→0 arrow. Null for calls that follow from nothing tracked.
    */
   follows: string | null;
+  /**
+   * What checkCapture last found in Capture for this call's need. Null until
+   * it is checked.
+   */
+  capture?: CaptureCheck | null;
+}
+
+/** A Capture request that may already ask for a call's need. */
+export interface CaptureMatch {
+  id: string;
+  number: number | null;
+  title: string;
+  status: string;
+  /** 1 for the same sourceRef; otherwise the share of title words in common. */
+  score: number;
+  /** How many asked for it, counting this call once it is added. */
+  askedBy: number;
+}
+
+/**
+ * What checkCapture found. `added`: the call's platform was added as a
+ * requester to `request`. `possible`: the closest request scored below the
+ * bar, so a person decides. `none`: nothing close. `failed`: Capture couldn't
+ * be asked, and `error` says why.
+ */
+export interface CaptureCheck {
+  checkedAt: string;
+  outcome: "added" | "possible" | "none" | "failed";
+  request: CaptureMatch | null;
+  error: string | null;
+}
+
+/** The sourceRef a call is known by in Capture, the same every time. */
+export function captureRef(call: CapabilityCall): string {
+  return `harvester:${call.id}`;
+}
+
+/**
+ * Decides what to do with Capture's matches for a call: add the call's
+ * platform to the closest request when it scores at least `minScore`.
+ */
+export function judgeMatches(
+  matches: CaptureMatch[],
+  minScore: number,
+): { outcome: "added" | "possible" | "none"; request: CaptureMatch | null } {
+  const best = matches[0] ?? null;
+  if (!best) return { outcome: "none", request: null };
+  return {
+    outcome: best.score >= minScore ? "added" : "possible",
+    request: best,
+  };
 }
 
 /** The two sides of the handshake: the platform and the original grouping. */
