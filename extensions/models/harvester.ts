@@ -603,7 +603,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.04.1",
+  version: "2026.12.18.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -655,6 +655,12 @@ export const model = {
       toVersion: "2026.12.04.1",
       description:
         "assessSupply drafts a Beads task for the extension's own repository (title, description, repository, externalRef) instead of the inputs of @puddleworks/capture-log-request. It still creates nothing. Tracked extensions and calls are unchanged; the next assessSupply run writes drafts in the new shape.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.18.1",
+      description:
+        "checkCapture asks a Capture behavior whether an open call's need is already requested, adds the call's platform as a requester to a close match (minScore, 0.8), and records what it found on the call; the report shows it. Stored calls load with no check; nothing else changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
