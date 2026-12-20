@@ -10,8 +10,8 @@
  * report's inventory and `assessSupply`.
  *
  * `assessSupply` also reads review files from public GitHub over HTTPS, or
- * from an Amp-hosted repository with a shallow git clone. It drafts Beads
- * tasks and creates none: it never runs `bd`.
+ * from an Amp-hosted repository with a shallow git clone. It drafts GitHub
+ * issues and opens none: it never runs `gh`.
  *
  * `checkCapture` asks a Capture behavior in the same repository whether a
  * call's need is already requested, and adds the call's platform as a
@@ -615,7 +615,7 @@ const SupplySchema = z.object({
     }).nullable(),
     reviewChecked: z.boolean().default(true),
     barriers: z.array(BarrierSchema),
-    // A Beads task for a person to create in the extension's own repository.
+    // A GitHub issue for a person to open in the extension's own repository.
     draft: z.object({
       title: z.string(),
       description: z.string(),
@@ -628,7 +628,7 @@ const SupplySchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.18.4",
+  version: "2026.12.18.5",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -706,6 +706,12 @@ export const model = {
         "checkCapture doesn't try a failed add again once Capture no longer lists that request, such as one closed as a duplicate; a person decides. Stored checks are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.18.5",
+      description:
+        "assessSupply drafts a GitHub issue instead of a Beads task, with the same fields; the description now ends with the external reference, so a search of the repository's issues finds it. Stored assessments are unchanged; the next assessSupply run writes the new drafts.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   resources: {
     candidates: {
@@ -717,7 +723,7 @@ export const model = {
     },
     supply: {
       description:
-        "The latest supply-side assessment: adoption barriers per extension in your own collectives, and a draft Beads task for each extension that has any. Harvester creates none of the tasks.",
+        "The latest supply-side assessment: adoption barriers per extension in your own collectives, and a draft GitHub issue for each extension that has any. Harvester opens none of the issues.",
       schema: SupplySchema,
       lifetime: "infinite" as const,
       garbageCollection: 52,
@@ -732,7 +738,7 @@ export const model = {
     },
     supplyReport: {
       description:
-        "The supply-side assessment as markdown: barriers per extension, then the Beads task drafts.",
+        "The supply-side assessment as markdown: barriers per extension, then the GitHub issue drafts.",
       contentType: "text/markdown",
       lifetime: "infinite" as const,
       garbageCollection: 52,
@@ -1219,7 +1225,7 @@ export const model = {
     },
     assessSupply: {
       description:
-        "Assess every extension in your own collectives for adoption barriers, from the registry entry and the repository's swamp-extension-review files, and draft one Beads task per extension with barriers, for that extension's own repository. Creates no task, never runs bd, tracks nothing and changes no extension.",
+        "Assess every extension in your own collectives for adoption barriers, from the registry entry and the repository's swamp-extension-review files, and draft one GitHub issue per extension with barriers, for that extension's own repository, with a note to send it for BACKLOG.md when the repository is not on GitHub. Opens no issue, never runs gh, tracks nothing and changes no extension.",
       arguments: z.object({ _registry: Registry, _supply: Supply }),
       execute: async (
         args: { _registry?: RegistryPort; _supply?: SupplySource },
@@ -1295,7 +1301,7 @@ export const model = {
         const file = await context.createFileWriter("supplyReport", "supply-md")
           .writeText(markdown);
         context.logger.info(
-          "Assessed {n} extension(s): {drafts} Beads task draft(s), {failed} unreadable",
+          "Assessed {n} extension(s): {drafts} GitHub issue draft(s), {failed} unreadable",
           {
             n: assessments.length,
             drafts: assessments.filter((a) => a.draft).length,

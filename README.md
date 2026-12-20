@@ -280,19 +280,23 @@ swamp model method run harvester assessSupply
 It writes the `supply` resource (barriers per extension) and a markdown file
 (`supplyReport`, instance `supply-md`).
 
-### Beads task drafts
+### GitHub issue drafts
 
-Lowering a barrier improves an extension you already own, so it is a task for
-that extension's own repository, kept in [Beads][beads]. It is not a Capture
-request: Capture is for new functionality. For each extension with barriers,
-`assessSupply` drafts one Beads task with four fields:
+Lowering a barrier improves an extension you already own, so it is an issue in
+that extension's own repository on GitHub. It is not a Capture request: Capture
+is for new functionality. For each extension with barriers, `assessSupply`
+drafts one GitHub issue with four fields:
 
-| Field         | What it holds                                                                                                                                                                         |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `title`       | "Lower the adoption barriers in `<extension>`"                                                                                                                                        |
-| `description` | The barriers, then "Done when a new assessment of the next published version finds none of these."                                                                                    |
-| `repository`  | The extension's repository, as the registry gives it. This is where the task goes. It is empty when the registry links none; the report says so and you find the repository yourself. |
-| `externalRef` | `harvester-supply:<extension>@<version>`. One version always gets the same reference, and a new version gets a new one.                                                               |
+| Field         | What it holds                                                                                                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`       | "Lower the adoption barriers in `<extension>`"                                                                                                                                         |
+| `description` | The issue body: the barriers, then "Done when a new assessment of the next published version finds none of these.", then the line `Harvester reference: <externalRef>`.                |
+| `repository`  | The extension's repository, as the registry gives it. This is where the issue goes. It is empty when the registry links none; the report says so and you find the repository yourself. |
+| `externalRef` | `harvester-supply:<extension>@<version>`. One version always gets the same reference, and a new version gets a new one.                                                                |
+
+The reference is in the issue body because a GitHub issue has no field of its
+own for it. That way a search of the repository's issues finds an issue already
+opened from the same draft.
 
 A draft looks like this in the report:
 
@@ -311,29 +315,40 @@ stop another team adopting it:
 - No labels, so it is hard to find by searching the registry.
 
 Done when a new assessment of the next published version finds none of these.
+
+Harvester reference: harvester-supply:@acme/tool@2026.11.20.1
 ```
 
-**Harvester creates nothing.** It never runs `bd`, so no task exists until you
-create it. It also tracks nothing, changes no extension and contacts no one.
+**Harvester opens nothing.** It never runs `gh`, so no issue exists until you
+open it. It also tracks nothing, changes no extension and contacts no one.
 Review the drafts. For each one you want, save its description to a file, then
-run these in a checkout of the repository it names, with the draft's own title
-and external reference:
+run these with the draft's own repository, title and external reference:
 
 ```sh
-# 1. Was this draft already turned into a task? If this lists one, stop.
-bd list --all --external-ref 'harvester-supply:@acme/tool@2026.11.20.1'
+# 1. Was this draft already turned into an issue, open or closed? If this lists one, stop.
+gh issue list --repo acme/tool --state all --search '"harvester-supply:@acme/tool@2026.11.20.1"'
 
-# 2. If not, create it.
-bd create 'Lower the adoption barriers in @acme/tool' \
-  --external-ref 'harvester-supply:@acme/tool@2026.11.20.1' \
+# 2. If not, open it.
+gh issue create --repo acme/tool \
+  --title 'Lower the adoption barriers in @acme/tool' \
   --body-file description.md
 ```
 
-Beads does not refuse a second task with the same external reference, so step 1
-is what stops a duplicate. `--all` includes closed tasks. Keep the single
-quotes: the title and reference come from the registry, and single quotes stop
-your shell treating any part of them as a command. The flags are those of bd
-1.3.4. The repository needs Beads set up already; Harvester does not check that.
+GitHub does not refuse a second issue with the same text, so step 1 is what
+stops a duplicate. `--state all` finds open and closed issues. Keep the double
+quotes around the reference, so GitHub matches it as one phrase; check any loose
+match by eye. If step 1 prints an error, nothing was checked: don't open the
+issue until it runs cleanly. Use `gh issue list --search`, not
+`gh search issues`: gh 2.106 rewrites a search word that contains a colon, and
+every reference contains one, so `gh search issues` fails.
+A newly opened issue can take a minute or so to appear in search. Keep the
+single quotes on the title too: it comes from the registry, and single quotes
+stop your shell treating any part of it as a command. Opening an issue needs
+write access to that repository.
+
+**A repository not on GitHub**, such as an Amp-hosted one, can't take an issue.
+The report says so under that draft: send the draft to the portfolio manager,
+who records it in BACKLOG.md in the portfolio repository.
 
 ### Where review rubrics are read from
 
@@ -457,7 +472,8 @@ longer increments them or resets evidence. No previously erased cycle evidence
 can be reconstructed by this change.
 
 A supply-side assessment stored before 2026.12.04.1 holds drafts in the old
-Capture shape. The next `assessSupply` run writes Beads task drafts.
+Capture shape, and one stored before 2026.12.18.5 holds Beads task drafts with
+the same four fields. The next `assessSupply` run writes GitHub issue drafts.
 
 ## Decisions
 
@@ -465,7 +481,6 @@ Significant design decisions are recorded as ADRs in the repository's
 [`docs/adr/`](https://github.com/puddle-works/harvester/tree/main/docs/adr)
 folder. They are not part of the published extension.
 
-[beads]: https://github.com/gastownhall/beads
 [capture]: https://github.com/puddle-works/puddleworks-capture
 [slides]: https://speakerdeck.com/matthewskelton/platform-engineering-done-well-innovation-efficiency-market-advantage-matthew-skelton-producttank-auckland
 [talk]: https://www.youtube.com/watch?v=BFCe-198Iig

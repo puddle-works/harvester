@@ -959,7 +959,7 @@ Deno.test("the README pulls the extension before creating the model", async () =
   assert(pull < readme.indexOf("swamp model create"));
 });
 
-Deno.test("assessSupply assesses only your own collectives and drafts Beads tasks without creating any", async () => {
+Deno.test("assessSupply assesses only your own collectives and drafts GitHub issues without opening any", async () => {
   const asked: string[] = [];
   const supply: SupplySource = {
     info: (name) => {
@@ -1028,7 +1028,7 @@ Deno.test("assessSupply assesses only your own collectives and drafts Beads task
     "labels",
     "review-missing",
   ]);
-  // The stored draft is a Beads task, with nothing left of the Capture inputs.
+  // The stored draft is a GitHub issue, with nothing left of the Capture inputs.
   assertEquals(by["@acme/bare"].draft, {
     title: "Lower the adoption barriers in @acme/bare",
     description: [
@@ -1037,6 +1037,8 @@ Deno.test("assessSupply assesses only your own collectives and drafts Beads task
       ...by["@acme/bare"].barriers.map((b) => `- ${b.text}`),
       "",
       "Done when a new assessment of the next published version finds none of these.",
+      "",
+      "Harvester reference: harvester-supply:@acme/bare@1.0.0",
     ].join("\n"),
     repository: "https://github.com/acme/bare",
     externalRef: "harvester-supply:@acme/bare@1.0.0",
@@ -1045,7 +1047,7 @@ Deno.test("assessSupply assesses only your own collectives and drafts Beads task
   // It writes its own two outputs and nothing else.
   assertEquals(getWrittenFiles().map((f) => f.specName), ["supplyReport"]);
   const md = getWrittenFiles().find((f) => f.specName === "supplyReport");
-  assert(md?.text?.includes("## Beads task drafts"));
+  assert(md?.text?.includes("## GitHub issue drafts"));
   assert(md?.text?.includes("Repository: https://github.com/acme/bare"));
   assert(
     md?.text?.includes("External reference: harvester-supply:@acme/bare@1.0.0"),
@@ -1095,7 +1097,7 @@ Deno.test("a failed review read is not checked this run, never a barrier", async
   );
 });
 
-Deno.test("the only commands Harvester runs are swamp and git, never bd", async () => {
+Deno.test("the only commands Harvester runs are swamp and git, never gh or bd", async () => {
   const commands = new Set<string>();
   const sources = ["harvester.ts"];
   for await (const entry of Deno.readDir(new URL("./_lib/", import.meta.url))) {
@@ -1111,7 +1113,7 @@ Deno.test("the only commands Harvester runs are swamp and git, never bd", async 
   }
   assertEquals([...commands].sort(), ['"git"', '"swamp"']);
   assert(!model.methods.assessSupply.description.includes("Capture"));
-  assert(model.methods.assessSupply.description.includes("Beads task"));
+  assert(model.methods.assessSupply.description.includes("GitHub issue"));
 });
 
 /** A fetch stub answering by URL, recording each call and whether it had a timeout. */
