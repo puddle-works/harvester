@@ -30,8 +30,9 @@ you already own.
 - The points for a verified repository count as earned once the registry has
   verified it. Only the registry can award them, so otherwise no public
   extension could ever have nothing left to earn.
-- The whole method has one limit of 7 seconds, because a recipe has 10. At the
-  limit it gives the registry's score and says the local run did not finish.
+- The whole method has one limit of 9 seconds. puddlerouter gives a whole answer
+  15, and starting swamp and matching take a few of those. At the limit it gives
+  the registry's score and says the local run did not finish.
 - The suggestions are fixed text for each factor of rubric v7. A factor added
   later gets swamp's own remediation until Harvester has words for it.
 

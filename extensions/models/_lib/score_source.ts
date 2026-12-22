@@ -212,6 +212,12 @@ function manifestValue(manifest: string, key: string): string | null {
   return match ? match[1] ?? match[2] ?? match[3] : null;
 }
 
+const exists = (path: string) =>
+  Deno.lstat(path).then(() => true, (error) => {
+    if (error instanceof Deno.errors.NotFound) return false;
+    throw error;
+  });
+
 /** Whether a link at `path` stays inside the folder `path` is relative to. */
 function staysInside(path: string, target: string): boolean {
   if (target.startsWith("/")) return false;
@@ -278,14 +284,13 @@ export async function copyCheckout(
     if (!info.isFile && !info.isSymlink) continue;
     // git still lists the files of a folder that a link has replaced.
     if (!await makeFolder(path.split("/").slice(0, -1).join("/"))) continue;
+    // Copied already, when git listed it under both spellings of its folder.
+    if (await exists(`${to}/${path}`)) continue;
     if (info.isFile) await Deno.copyFile(`${from}/${path}`, `${to}/${path}`);
     else {
       const target = await Deno.readLink(`${from}/${path}`);
       if (staysInside(path, target)) {
-        await Deno.symlink(target, `${to}/${path}`).catch((error) => {
-          // The same link, listed under both spellings.
-          if (!(error instanceof Deno.errors.AlreadyExists)) throw error;
-        });
+        await Deno.symlink(target, `${to}/${path}`);
       }
     }
   }

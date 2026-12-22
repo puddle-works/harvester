@@ -91,8 +91,8 @@ export const GlobalArgsSchema = z.object({
   ),
 });
 
-/** The most reviewScore takes. A recipe has 10 seconds, starting swamp included. */
-const SCORE_TIMEOUT_MS = 7_000;
+/** The most reviewScore takes. puddlerouter gives a whole answer 15 seconds. */
+const SCORE_TIMEOUT_MS = 9_000;
 
 const StageSchema = z.number().int().min(0).max(6);
 const OutcomeSchema = z.enum([

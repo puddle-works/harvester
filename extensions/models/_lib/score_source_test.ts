@@ -205,6 +205,9 @@ Deno.test("a folder that git spells two ways is still copied", async () => {
     await Deno.mkdir(`${dir}/Docs`);
     await Deno.writeTextFile(`${dir}/Docs/a.md`, "a");
     await Deno.symlink("a.md", `${dir}/Docs/link`);
+    // A read-only copy can't be written a second time.
+    await Deno.writeTextFile(`${dir}/Docs/fixed.md`, "f");
+    await Deno.chmod(`${dir}/Docs/fixed.md`, 0o444);
     await git(dir, "add", "-A");
     await Deno.rename(`${dir}/Docs`, `${dir}/docs`);
     await Deno.writeTextFile(`${dir}/docs/b.md`, "b");
@@ -213,6 +216,7 @@ Deno.test("a folder that git spells two ways is still copied", async () => {
         .find((e) => e.name.toLowerCase() === "docs")?.name;
       assertEquals(await Deno.readTextFile(`${at}/${copied}/link`), "a");
       assertEquals(await Deno.readTextFile(`${at}/${copied}/b.md`), "b");
+      assertEquals(await Deno.readTextFile(`${at}/${copied}/fixed.md`), "f");
       return printed(RESULT);
     });
     assertEquals(got.kind, "read", JSON.stringify(got));
