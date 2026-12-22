@@ -1,0 +1,113 @@
+{
+  "status": "passed",
+  "rubricVersion": 7,
+  "earnedPoints": 12,
+  "maxEarnablePoints": 16,
+  "percentage": 75,
+  "grade": "B",
+  "ifProvisionalEarned": {
+    "percentage": 87,
+    "grade": "B"
+  },
+  "factors": [
+    {
+      "id": "has-readme",
+      "label": "Has README or module doc",
+      "earnedPoints": 2,
+      "maxPoints": 2,
+      "status": "earned"
+    },
+    {
+      "id": "readme-example",
+      "label": "README has a code example",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "rich-readme",
+      "label": "README is substantive",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "symbols-docs",
+      "label": "Most symbols documented",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "fast-check",
+      "label": "No slow types (deprecated)",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "dependency-trust",
+      "label": "Dependencies pass trust audit",
+      "earnedPoints": 0,
+      "maxPoints": 2,
+      "status": "missing",
+      "remediation": "1 dependency(ies) not audited because the code comes from outside npm and JSR. Replace it with an npm: or jsr: package."
+    },
+    {
+      "id": "secret-safe-docs",
+      "label": "Docs keep secrets in a vault",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "description",
+      "label": "Has description",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "platforms",
+      "label": "Platform support declared (or universal)",
+      "earnedPoints": 2,
+      "maxPoints": 2,
+      "status": "earned"
+    },
+    {
+      "id": "has-license",
+      "label": "License declared",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "license-file",
+      "label": "LICENSE file included",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "repository-verified",
+      "label": "Verified public repository",
+      "earnedPoints": 0,
+      "maxPoints": 2,
+      "status": "provisional"
+    }
+  ],
+  "dependencyTrust": {
+    "passed": true,
+    "errors": [],
+    "warnings": [
+      {
+        "dependency": "https://raw.githubusercontent.com/puddle-works/puddle-tooling/23e7e0b0aef150e6acde783906ca0ee177a554ce/fingerprint/fingerprint.ts",
+        "message": "not audited: https://raw.githubusercontent.com/puddle-works/puddle-tooling/23e7e0b0aef150e6acde783906ca0ee177a554ce/fingerprint/fingerprint.ts is a URL import, from outside npm and JSR, so no registry audit covers it",
+        "cause": "not-audited",
+        "remediation": "Replace it with an npm: or jsr: package.",
+        "notAuditedFix": "origin"
+      }
+    ]
+  },
+  "gateFailures": []
+}

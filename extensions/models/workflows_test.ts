@@ -32,3 +32,44 @@ Deno.test("every workflow has its own UUID id", async () => {
   assert(ids.length > 0, "no workflows found");
   assertEquals(new Set(ids).size, ids.length, "two workflows share an id");
 });
+
+Deno.test("the score review recipe takes both agreed phrases and answers as agreed", async () => {
+  const wf = parse(
+    await Deno.readTextFile(
+      new URL("workflow-score-review-recipe.yaml", dir),
+    ),
+    // deno-lint-ignore no-explicit-any
+  ) as any;
+  const tag = JSON.parse(wf.tags.puddlerouterRecipe);
+  assertEquals(tag.empty, "This extension already earns every scored factor.");
+  assertEquals(tag.dataName, "score");
+  assertEquals(tag.each, { path: "items", line: "{text}" });
+  const { task } = wf.jobs[0].steps[0];
+  assertEquals([task.modelIdOrName, task.methodName], [
+    "harvester",
+    "reviewScore",
+  ]);
+  const pattern = new RegExp(tag.pattern, "i");
+  const asks = (phrase: string) => pattern.exec(phrase)?.[1];
+  for (
+    const [phrase, name] of [
+      [
+        "review extension puddleworks/obsidian-daily-processor against its score",
+        "puddleworks/obsidian-daily-processor",
+      ],
+      [
+        "review extension puddleworks/capture against its score",
+        "puddleworks/capture",
+      ],
+      ["Review extension @acme/tool against its score.", "acme/tool"],
+    ]
+  ) assertEquals(asks(phrase), name);
+  for (
+    const phrase of [
+      "review extension acme/tool",
+      "review extension tool against its score",
+      "review extension acme/tool against its score and fix it",
+      "please don't review extension acme/tool against its score",
+    ]
+  ) assertEquals(asks(phrase), undefined, phrase);
+});

@@ -1,0 +1,26 @@
+id: 0f304ec4-6d75-4b4c-ab63-b1b0e6090aad
+name: "@puddleworks/harvester-score-review-recipe"
+description: "Answer 'review extension acme/tool against its score' without calling a model."
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "1m"
+  puddlerouterRecipe: '{"id":"extension-score-review","extension":"@puddleworks/harvester","pattern":"^review extension @?([\\w.-]+/[\\w.-]+) against its score(?: ?[?.!]+)?$","dataName":"score","inputs":{"extension":{"capture":1,"as":"repo"}},"each":{"path":"items","line":"{text}"},"template":"{lines}","empty":"This extension already earns every scored factor.","source":{"url":"http://127.0.0.1:3002/requests/2c43dcb7-5bd3-4823-ae30-afb57f161cd4","version":2}}'
+inputs:
+  type: object
+  properties:
+    extension:
+      type: string
+      description: "The extension, as collective/name."
+  required:
+    - extension
+jobs:
+  - name: main
+    steps:
+      - name: review
+        task:
+          type: model_method
+          modelIdOrName: harvester
+          methodName: reviewScore
+          inputs:
+            extension: ${{ inputs.extension }}

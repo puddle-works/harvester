@@ -176,11 +176,13 @@ Harvester reads the registry by running `swamp auth whoami` and
 collective, with pages of 100 when needed. `assessSupply` then runs
 `swamp extension info` once per listed extension and reads review files from
 GitHub over HTTPS. For an Amp-hosted repository it runs `git clone`,
-`git ls-tree` and `git cat-file` (below). `checkCapture` runs
-`swamp behavior run <capture> find_similar` and `add_requester` in the same
-repository (below). Those are the only commands it runs.
-Tracked extension names must match `@collective/name` before they are passed to
-one.
+`git ls-tree` and `git cat-file` (below). `reviewScore` runs
+`swamp extension info`, `swamp extension quality` on a temporary copy, and
+`git rev-parse`, `git remote get-url` and `git ls-files` in the checkout
+(below). `checkCapture` runs `swamp behavior run <capture> find_similar` and
+`add_requester` in the same repository (below). Those are the only commands it
+runs. Tracked extension names must match `@collective/name` before they are
+passed to one.
 
 Inside a swamp repository (create one with `swamp repo init` if you don't have
 one), pull the extension and create its model once:
@@ -204,6 +206,7 @@ swamp model method run harvester decide --input extension=@acme/tool --input out
 swamp model method run harvester closeCall --input id=fast-onboarding --input note="Met by @acme/tool"
 swamp model method run harvester untrack --input extension=@acme/tool   # older stored versions keep its history
 swamp workflow run @puddleworks/harvester-weekly   # weekly: refresh, then report
+swamp model method run harvester reviewScore --input extension=acme/tool   # one extension's score, and how to raise it
 ```
 
 The commands illustrate separate actions, not a complete walkthrough: record the
@@ -340,11 +343,10 @@ quotes around the reference, so GitHub matches it as one phrase; check any loose
 match by eye. If step 1 prints an error, nothing was checked: don't open the
 issue until it runs cleanly. Use `gh issue list --search`, not
 `gh search issues`: gh 2.106 rewrites a search word that contains a colon, and
-every reference contains one, so `gh search issues` fails.
-A newly opened issue can take a minute or so to appear in search. Keep the
-single quotes on the title too: it comes from the registry, and single quotes
-stop your shell treating any part of it as a command. Opening an issue needs
-write access to that repository.
+every reference contains one, so `gh search issues` fails. A newly opened issue
+can take a minute or so to appear in search. Keep the single quotes on the title
+too: it comes from the registry, and single quotes stop your shell treating any
+part of it as a command. Opening an issue needs write access to that repository.
 
 **A repository not on GitHub**, such as an Amp-hosted one, can't take an issue.
 The report says so under that draft: send the draft to the portfolio manager,
@@ -380,6 +382,57 @@ GitHub refuses a read (rate limit or outage) or a read times out, that
 extension's review is marked "not checked this run" in the report and adds no
 barrier: run again later. MARSH records are not read (see ADR 0002).
 
+## Review one extension's score
+
+`reviewScore` puts the registry's score for one extension beside a local
+`swamp extension quality` run of its source, and says what would earn each
+missing point. It is part of Assess: it needs nothing tracked, and it changes no
+stage, evidence or report.
+
+```sh
+swamp model method run harvester reviewScore --input extension=acme/tool
+```
+
+It answers in lines like these, stored as `items` in the `score` resource:
+
+```text
+@acme/tool: the registry gives it 100% (A) for 2026.01.02.1.
+The checkout in ~/dev/tool scores 93% (A), 15 of 16 points.
+The two differ: the published version (2026.01.02.1) may be older than the checkout (2026.02.03.1).
+LICENSE file included: add a LICENSE file and list it under additionalFiles in manifest.yaml. +1 point, to 100% (A).
+```
+
+- **The checkout** is the folder named after the registry's `repository`, in
+  `~/dev`. Set another folder with the `checkoutsDir` setting, such as
+  `swamp model create @puddleworks/harvester harvester --global-arg checkoutsDir=~/src`.
+  It must be a Git checkout of that repository, with the extension's
+  `manifest.yaml` at its root. If it isn't there, the answer says where it
+  looked and still gives the registry's score. Nothing is cloned or fetched, so
+  pull first if your checkout is behind.
+- **Your checkout doesn't change.** Its files are copied to a temporary folder,
+  uncommitted ones included and ignored ones left out, and the copy is scored
+  and removed. A symbolic link that leads out of the checkout is not copied.
+- **Points for a verified repository** can only be given by the registry, so a
+  local run never earns them. They count as earned here once the registry has
+  verified the repository.
+- **When nothing is left to earn**, locally and in the registry, `items` is
+  empty.
+- **It takes 7 seconds at most.** If the local run hasn't finished by then, you
+  get the registry's score and are told to run it again.
+
+### Ask for it in Claude Code
+
+The package is also a recipe pack for `@puddleworks/recipes`, so puddlerouter
+can answer without a model:
+
+| Phrase                                         | Answer                                                                                    |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `review extension acme/tool against its score` | The lines above, or "This extension already earns every scored factor." when none is left |
+
+It uses the model named `harvester`. Harvester's other methods write to its
+records, so the recipe asks before it runs unless `puddlerouter.yaml` says this
+method only reads: `reads: ['@puddleworks/harvester reviewScore']`.
+
 ## Is it already in Capture?
 
 A call is a need someone has. Before anyone logs it in [Capture][capture] as a
@@ -410,9 +463,8 @@ It runs Capture's `find_similar` with the call's need, then:
   where the call belongs.
 - **If someone closes that request as a duplicate** in Capture, the call stays
   with it, and the report keeps showing it as it was last seen, noting that
-  Capture no longer lists it. Capture counts
-  the call's platform on the request it repeats once it has the change in
-  puddleworks-capture PR #154.
+  Capture no longer lists it. Capture counts the call's platform on the request
+  it repeats once it has the change in puddleworks-capture PR #154.
 - **A wrong addition stays.** Capture can't yet remove or move a requester, so
   if Harvester added a call to the wrong request, note it on that request in
   Capture rather than adding the platform to another one by hand, which would
@@ -430,8 +482,8 @@ It needs a Capture behavior in the same swamp repository (`capture=` names it,
 `capture` by default) of a version with `find_similar`, and someone acting in it
 who is a builder there (`as=`, or Capture's `defaultAs`). If Capture isn't there
 or fails, the call records why and nothing else changes; a call already added
-keeps its request, and the report adds why the last check failed. This is the only thing
-Harvester changes outside its own records
+keeps its request, and the report adds why the last check failed. This is the
+only thing Harvester changes outside its own records
 ([ADR 0008](docs/adr/0008-check-capture-before-a-new-request.md)).
 
 ## Reaching an owner

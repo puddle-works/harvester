@@ -1,0 +1,111 @@
+{
+  "format": "puddleworks.dev/outcome-spec/v1",
+  "request": {
+    "id": "2c43dcb7-5bd3-4823-ae30-afb57f161cd4",
+    "title": "Review swamp extension against score and suggest changes to bring it in line",
+    "initialDescription": "Review a swamp extension against its review score (the registry's percentage and grade, measured by `swamp extension quality`) and suggest changes to bring it in line.\n\nThis will end up part of harvester.\n\nThis request first held the question \"does the obsidian app have a git repo?\". That question moved to #69 on 2026-11-04.",
+    "currentProcess": "",
+    "url": "http://127.0.0.1:3002/requests/2c43dcb7-5bd3-4823-ae30-afb57f161cd4"
+  },
+  "specification": {
+    "version": 2,
+    "problemStatement": "To bring a swamp extension's review score up, I look up its percentage and grade on the registry, run swamp extension quality manifest.yaml --json in its source checkout by hand, and work out from the failing factors what to change.",
+    "desiredOutcome": "A new method in @puddleworks/harvester that, for one extension, compares its registry score and grade with a local swamp extension quality run of its source, and lists each factor not earned with the change that would earn it. It sits beside harvester's assessSupply, in the Assess step; it tracks nothing and moves no stage. A recipe shipped in @puddleworks/harvester answers \"review extension puddleworks/obsidian-daily-processor against its score\" without calling a model.",
+    "scope": {
+      "in": [
+        "One extension, named as collective/name",
+        "Its registry percentage and grade, and its source repository from the repository field",
+        "Running swamp extension quality manifest.yaml --json on a temporary copy of its local source checkout, uncommitted files included and ignored files left out (a directory under ~/dev named after the repository, or under another folder set when configured)",
+        "Each factor not earned, with a fixed suggestion for it taken from the scorecard rubric (for example: add README to additionalFiles, add an SPDX license, raise JSDoc coverage to 80%, set a repository URL on an allowlisted host, pin dependencies), and what swamp itself says is wrong",
+        "The points each suggestion would add and the score it would reach",
+        "A provisional factor (the verified repository, which only the registry can award) counts as earned when the registry has verified the repository; otherwise it is listed as not earned",
+        "The published version and the checkout's version, shown when the two scores differ"
+      ],
+      "out": [
+        "Making the changes, committing or publishing",
+        "Cloning a source repo that is not already checked out",
+        "Scanning a whole collective (request #106 ranks a collective lowest-score first)",
+        "The old question of an extension's source repo URL (moved to #69)",
+        "Harvester's stages, evidence, decisions and weekly report: this changes none of them",
+        "Fetching or updating the checkout"
+      ]
+    },
+    "constraints": [
+      "Read-only: it changes nothing but its own swamp data; the quality run never writes in the source checkout, also when it has uncommitted files",
+      "Answered without calling any model",
+      "Any registry login used is never recorded"
+    ],
+    "assumptions": [
+      "swamp extension quality uses the registry's formula, so the local result matches the registry score for the same package",
+      "swamp is signed in, as harvester's other registry reads already need"
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC1",
+        "text": "Asked \"review extension puddleworks/obsidian-daily-processor against its score\", it answers the registry percentage and grade, the local quality result, and each factor not earned with a suggested change and the points it adds"
+      },
+      {
+        "id": "AC2",
+        "text": "Asked \"review extension puddleworks/capture against its score\", it does the same for @puddleworks/capture"
+      },
+      {
+        "id": "AC3",
+        "text": "When the local result and the registry score differ, the answer shows both, with the published version and the checkout's version, and says the published version may be older; when the two version numbers are the same, it says instead that the scoring rules or the checkout may have changed since it was published"
+      },
+      {
+        "id": "AC4",
+        "text": "When no local source checkout of that extension is found, the answer says where it looked and still gives the registry score"
+      },
+      {
+        "id": "AC5",
+        "text": "When every factor is earned locally and the registry score is 100%, the answer is \"This extension already earns every scored factor.\" and nothing else"
+      },
+      {
+        "id": "AC6",
+        "text": "git status in the source checkout is unchanged after a run, also when it had uncommitted files"
+      }
+    ],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "review extension puddleworks/obsidian-daily-processor against its score",
+          "answer": "The registry percentage and grade for @puddleworks/obsidian-daily-processor, the local quality result, and each factor not earned with the change that would earn it."
+        },
+        {
+          "phrase": "review extension puddleworks/capture against its score",
+          "answer": "The same review for @puddleworks/capture, or the sentence for an extension that earns every scored factor."
+        }
+      ],
+      "pieces": [
+        {
+          "name": "extension",
+          "shape": "repo"
+        }
+      ],
+      "whenEmpty": "This extension already earns every scored factor.",
+      "candidateExtensions": []
+    },
+    "effects": {
+      "kind": "read",
+      "changes": []
+    },
+    "changeSummary": "The review becomes a method and recipe in @puddleworks/harvester, runs quality on a temporary copy, and counts the registry's verified repository as earned."
+  },
+  "agreement": {
+    "agreedBy": {
+      "name": "owner",
+      "email": ""
+    },
+    "agreedAt": "2026-12-22T16:40:53.532Z",
+    "specHash": "e7ce72f30c23fb10455105b7e168b5acffcddf96eac100915900200f1912f202"
+  },
+  "participants": [
+    {
+      "role": "outcome_owner",
+      "name": "owner",
+      "email": ""
+    }
+  ],
+  "openQuestions": [],
+  "exportedAt": "2026-12-22T16:40:53.532Z"
+}

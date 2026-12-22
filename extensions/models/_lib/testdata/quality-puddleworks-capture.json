@@ -1,0 +1,109 @@
+{
+  "status": "failed",
+  "rubricVersion": 7,
+  "earnedPoints": 14,
+  "maxEarnablePoints": 16,
+  "percentage": 87,
+  "grade": "B",
+  "ifProvisionalEarned": {
+    "percentage": 100,
+    "grade": "A"
+  },
+  "factors": [
+    {
+      "id": "has-readme",
+      "label": "Has README or module doc",
+      "earnedPoints": 2,
+      "maxPoints": 2,
+      "status": "earned"
+    },
+    {
+      "id": "readme-example",
+      "label": "README has a code example",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "rich-readme",
+      "label": "README is substantive",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "symbols-docs",
+      "label": "Most symbols documented",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "fast-check",
+      "label": "No slow types (deprecated)",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "dependency-trust",
+      "label": "Dependencies pass trust audit",
+      "earnedPoints": 2,
+      "maxPoints": 2,
+      "status": "earned"
+    },
+    {
+      "id": "secret-safe-docs",
+      "label": "Docs keep secrets in a vault",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "description",
+      "label": "Has description",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "platforms",
+      "label": "Platform support declared (or universal)",
+      "earnedPoints": 2,
+      "maxPoints": 2,
+      "status": "earned"
+    },
+    {
+      "id": "has-license",
+      "label": "License declared",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "license-file",
+      "label": "LICENSE file included",
+      "earnedPoints": 1,
+      "maxPoints": 1,
+      "status": "earned"
+    },
+    {
+      "id": "repository-verified",
+      "label": "Verified public repository",
+      "earnedPoints": 0,
+      "maxPoints": 2,
+      "status": "provisional"
+    }
+  ],
+  "dependencyTrust": {
+    "passed": true,
+    "errors": [],
+    "warnings": []
+  },
+  "gateFailures": [
+    {
+      "gate": "apps",
+      "message": "App @puddleworks/capture has no build at dist/index.html. Run swamp app build first."
+    }
+  ]
+}

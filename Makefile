@@ -8,7 +8,7 @@ include puddle.mk
 
 .PHONY: test review-check
 test: ## Run every test
-	$(DENO) test --allow-read extensions/models/ tools/
+	$(DENO) test --allow-read --allow-write --allow-env --allow-run=git,sh extensions/models/ tools/
 
 review-check: ## The registry's published version still has its review here
 	$(DENO) run --allow-read --allow-run=swamp tools/review_check.ts

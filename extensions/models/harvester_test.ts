@@ -29,6 +29,7 @@ import {
   type RegistryFacts,
 } from "./_lib/harvest.ts";
 import { renderReport } from "./_lib/report.ts";
+import type { ScoreSource } from "./_lib/score_source.ts";
 
 const facts: RegistryFacts = {
   latestVersion: "1.0.0",
@@ -1679,5 +1680,93 @@ Deno.test("swampCapture runs swamp behavior run with JSON inputs in the reposito
     () => failing.similar("x", "harvester:c"),
     Error,
     "Capture's find_similar failed: model_not_found",
+  );
+});
+
+/** A score source with one scored checkout, recording what it was asked. */
+function scoreSource(info: Record<string, unknown> | null) {
+  const asked: unknown[] = [];
+  const source: ScoreSource = {
+    info: (extension) => {
+      asked.push(extension);
+      return Promise.resolve(info);
+    },
+    local: (extension, repository, root) => {
+      asked.push([extension, repository, root]);
+      return Promise.resolve({
+        kind: "missing",
+        reason: `looked in ${root}/tool, which doesn't exist.`,
+      });
+    },
+  };
+  return { source, asked };
+}
+
+const entry = {
+  name: "@acme/tool",
+  latestVersion: "2026.01.02.1",
+  repository: "https://github.com/acme/tool",
+  repositoryVerified: true,
+  score: { percentage: 87, grade: "B" },
+};
+
+Deno.test("reviewScore writes the score resource and nothing else", async () => {
+  for (const extension of ["acme/tool", "@acme/tool"]) {
+    const { source, asked } = scoreSource(entry);
+    const { context, getWrittenResources, getWrittenFiles } =
+      createModelTestContext({ globalArgs: { checkoutsDir: "/src" } });
+    await model.methods.reviewScore.execute(
+      { extension, _score: source },
+      context,
+    );
+    assertEquals(asked, [
+      "@acme/tool",
+      ["@acme/tool", "https://github.com/acme/tool", "/src"],
+    ]);
+    assertEquals(getWrittenFiles(), []);
+    const written = getWrittenResources();
+    assertEquals(written.map((w) => [w.specName, w.name]), [[
+      "score",
+      "score",
+    ]]);
+    const data = written[0].data as Record<string, unknown>;
+    assertEquals(data.items, [
+      { text: "@acme/tool: the registry gives it 87% (B) for 2026.01.02.1." },
+      {
+        text:
+          "No source checkout to score: looked in /src/tool, which doesn't exist.",
+      },
+    ]);
+  }
+});
+
+Deno.test("reviewScore looks for no checkout of an extension the registry doesn't have", async () => {
+  const { source, asked } = scoreSource(null);
+  const { context, getWrittenResources } = createModelTestContext();
+  await model.methods.reviewScore.execute(
+    { extension: "acme/none", _score: source },
+    context,
+  );
+  assertEquals(asked, ["@acme/none"]);
+  assertEquals(
+    (getWrittenResources()[0].data as { items: unknown }).items,
+    [{ text: "@acme/none is not in the registry." }],
+  );
+});
+
+Deno.test("reviewScore refuses a name that isn't one, and a checkoutsDir that isn't a full path", () => {
+  const takes = model.methods.reviewScore.arguments;
+  for (
+    const extension of ["tool", "--json", "@-a/b", "a/b c", "a/../b", "a/"]
+  ) {
+    assertThrows(() => takes.parse({ extension }), Error, "", extension);
+  }
+  assertEquals(model.globalArguments.parse({}).checkoutsDir, "~/dev");
+  for (const checkoutsDir of ["dev", "../x", "~other/x", ""]) {
+    assertThrows(() => model.globalArguments.parse({ checkoutsDir }));
+  }
+  assertEquals(
+    model.globalArguments.parse({ checkoutsDir: "~" }).checkoutsDir,
+    "~",
   );
 });

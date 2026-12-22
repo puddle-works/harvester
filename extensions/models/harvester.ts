@@ -17,9 +17,15 @@
  * call's need is already requested, and adds the call's platform as a
  * requester to a close match. It never logs a new request.
  *
+ * `reviewScore` puts one extension's registry score beside a local
+ * `swamp extension quality` run and says what would earn each missing point.
+ * It scores a temporary copy of the checkout, so the checkout never changes,
+ * and it touches no stage or evidence.
+ *
  * Output: a `candidates` resource holding every tracked extension, the weekly
  * `report` as a markdown file and as an HTML page, and the latest supply-side
- * assessment as the `supply` resource and the `supplyReport` markdown file.
+ * assessment as the `supply` resource and the `supplyReport` markdown file, and
+ * the latest score review as the `score` resource.
  *
  * @module
  */
@@ -64,13 +70,29 @@ import {
   type ReviewFile,
 } from "./_lib/supply.ts";
 import {
+  notInRegistry,
+  parseRegistryScore,
+  reviewScore,
+} from "./_lib/score.ts";
+import { Deadline, type ScoreSource, swampScore } from "./_lib/score_source.ts";
+import {
   type CollectiveInventory,
   renderReport,
   renderReportHtml,
 } from "./_lib/report.ts";
 
-/** The model takes no settings. */
-export const GlobalArgsSchema = z.object({});
+/** The model's one setting, used by reviewScore alone. */
+export const GlobalArgsSchema = z.object({
+  checkoutsDir: z.string().regex(
+    /^(?:~|\/|~\/.*|\/.*)$/,
+    "checkoutsDir must be a full path, or start with ~/",
+  ).default("~/dev").describe(
+    "The folder that holds your source checkouts, each named after its repository. reviewScore looks here for the extension's source.",
+  ),
+});
+
+/** The most reviewScore takes. A recipe has 10 seconds, starting swamp included. */
+const SCORE_TIMEOUT_MS = 7_000;
 
 const StageSchema = z.number().int().min(0).max(6);
 const OutcomeSchema = z.enum([
@@ -554,6 +576,8 @@ export const swampSupply: SupplySource = {
 };
 
 interface Ctx {
+  /** The behavior's settings. */
+  globalArgs?: { checkoutsDir?: string };
   /** The swamp repository the method runs in. */
   repoDir?: string;
   readResource?: (name: string) => Promise<Record<string, unknown> | null>;
@@ -625,10 +649,42 @@ const SupplySchema = z.object({
   })),
 });
 
+const Score = z.any().optional().describe("Test hook: a score source stub.");
+
+const PercentSchema = z.object({ percentage: z.number(), grade: z.string() });
+const ScoreSchema = z.object({
+  extension: z.string(),
+  takenAt: z.string(),
+  registry: z.object({
+    name: z.string(),
+    version: z.string().nullable(),
+    repository: z.string().nullable(),
+    repositoryVerified: z.boolean(),
+    percentage: z.number().nullable(),
+    grade: z.string().nullable(),
+  }).nullable(),
+  local: PercentSchema.extend({
+    where: z.string(),
+    version: z.string().nullable(),
+    earnedPoints: z.number(),
+    maxPoints: z.number(),
+  }).nullable(),
+  localNote: z.string(),
+  gaps: z.array(z.object({
+    id: z.string(),
+    label: z.string(),
+    points: z.number(),
+    suggestion: z.string(),
+    reaches: PercentSchema.nullable(),
+  })),
+  // The answer, line by line; empty when nothing is left to earn.
+  items: z.array(z.object({ text: z.string() })),
+});
+
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.18.5",
+  version: "2026.12.22.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -712,6 +768,12 @@ export const model = {
         "assessSupply drafts a GitHub issue instead of a Beads task, with the same fields; the description now ends with the external reference, so a search of the repository's issues finds it. Stored assessments are unchanged; the next assessSupply run writes the new drafts.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.22.1",
+      description:
+        "Adds reviewScore, which compares one extension's registry score with a local quality run and says what would earn each missing point, its score resource, and the checkoutsDir setting (~/dev unless set). Everything stored is unchanged.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   resources: {
     candidates: {
@@ -725,6 +787,13 @@ export const model = {
       description:
         "The latest supply-side assessment: adoption barriers per extension in your own collectives, and a draft GitHub issue for each extension that has any. Harvester opens none of the issues.",
       schema: SupplySchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 52,
+    },
+    score: {
+      description:
+        "The latest score review: one extension's registry score, its checkout's score, and what would earn each missing point.",
+      schema: ScoreSchema,
       lifetime: "infinite" as const,
       garbageCollection: 52,
     },
@@ -1309,6 +1378,58 @@ export const model = {
           },
         );
         return { dataHandles: [data, file] };
+      },
+    },
+    reviewScore: {
+      description:
+        "Compare one extension's registry score with a local swamp extension quality run of its source, and list each factor not earned with the change that would earn it. Scores a temporary copy of the checkout under checkoutsDir, so the checkout never changes. Tracks nothing and moves no stage.",
+      arguments: z.object({
+        // The name becomes a subprocess argument; refuse anything but a name.
+        extension: z.string().regex(
+          /^@?[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_.-]*$/i,
+          "extension must be collective/name, such as acme/tool",
+        ).describe("The extension, as collective/name; a leading @ is fine."),
+        _score: Score,
+      }),
+      execute: async (
+        args: { extension: string; _score?: ScoreSource },
+        context: Ctx,
+      ) => {
+        const source = args._score ?? swampScore;
+        const deadline = new Deadline(SCORE_TIMEOUT_MS);
+        const extension = `@${args.extension.replace(/^@/, "")}`;
+        const info = await source.info(extension, deadline);
+        const registry = info && parseRegistryScore(extension, info);
+        const review = registry
+          ? reviewScore(
+            registry,
+            await source.local(
+              registry.name,
+              registry.repository,
+              context.globalArgs?.checkoutsDir ?? "~/dev",
+              deadline,
+            ),
+          )
+          : notInRegistry(extension);
+        const handle = await context.writeResource(
+          "score",
+          "score",
+          ScoreSchema.parse({
+            extension: registry?.name ?? extension,
+            takenAt: new Date().toISOString(),
+            ...review,
+          }),
+        );
+        context.logger.info(
+          "Reviewed {extension}: registry {registry}%, checkout {local}%, {gaps} factor(s) to earn",
+          {
+            extension: registry?.name ?? extension,
+            registry: review.registry?.percentage ?? "?",
+            local: review.local?.percentage ?? "?",
+            gaps: review.gaps.length,
+          },
+        );
+        return { dataHandles: [handle] };
       },
     },
     report: {
