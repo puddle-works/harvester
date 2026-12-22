@@ -417,7 +417,7 @@ LICENSE file included: add a LICENSE file and list it under additionalFiles in m
   verified the repository.
 - **When nothing is left to earn**, locally and in the registry, `items` is
   empty.
-- **It takes 9 seconds at most.** If the local run hasn't finished by then, you
+- **It takes 8 seconds at most.** If the local run hasn't finished by then, you
   get the registry's score and are told to run it again.
 
 ### Ask for it in Claude Code
