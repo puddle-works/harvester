@@ -19,6 +19,10 @@ export class Deadline {
   left(): number {
     return Math.max(0, this.#at - performance.now());
   }
+  /** The same limit, `ms` milliseconds sooner. */
+  sooner(ms: number): Deadline {
+    return new Deadline(this.left() - ms);
+  }
 }
 
 /** Thrown when the time limit is reached. */
@@ -223,7 +227,8 @@ function staysInside(path: string, target: string): boolean {
 /**
  * Copy the checkout's files as they are on disk, uncommitted ones included and
  * ignored ones left out. A link that leads out of the checkout is left out
- * too, so nothing in the copy can lead back to it.
+ * too, so nothing in the copy can lead back to it. Stops while there is still
+ * as much time left to remove the copy as making it took.
  */
 async function copyCheckout(from: string, to: string, deadline: Deadline) {
   const listed = await git(
@@ -232,9 +237,27 @@ async function copyCheckout(from: string, to: string, deadline: Deadline) {
     deadline,
   );
   if (listed === null) throw new Error("git could not list its files.");
-  const made = new Set<string>();
+  const started = performance.now();
+  const made = new Set<string>([""]);
+  const behindLink = new Set<string>();
+  /** Make the folders above a path; false when one of them is now a link. */
+  const makeFolder = async (folder: string): Promise<boolean> => {
+    if (made.has(folder)) return true;
+    if (behindLink.has(folder)) return false;
+    const above = folder.split("/").slice(0, -1).join("/");
+    if (
+      !await makeFolder(above) ||
+      (await Deno.lstat(`${from}/${folder}`)).isSymlink
+    ) {
+      behindLink.add(folder);
+      return false;
+    }
+    await Deno.mkdir(`${to}/${folder}`);
+    made.add(folder);
+    return true;
+  };
   for (const path of new Set(listed.split("\0").filter(Boolean))) {
-    if (deadline.left() === 0) throw new OutOfTime();
+    if (deadline.left() <= performance.now() - started) throw new OutOfTime();
     let info: Deno.FileInfo;
     try {
       info = await Deno.lstat(`${from}/${path}`);
@@ -248,11 +271,8 @@ async function copyCheckout(from: string, to: string, deadline: Deadline) {
     }
     // A submodule or another checkout is a directory here.
     if (!info.isFile && !info.isSymlink) continue;
-    const folder = path.split("/").slice(0, -1).join("/");
-    if (!made.has(folder)) {
-      await Deno.mkdir(`${to}/${folder}`, { recursive: true });
-      made.add(folder);
-    }
+    // git still lists the files of a folder that a link has replaced.
+    if (!await makeFolder(path.split("/").slice(0, -1).join("/"))) continue;
     if (info.isFile) await Deno.copyFile(`${from}/${path}`, `${to}/${path}`);
     else {
       const target = await Deno.readLink(`${from}/${path}`);
@@ -358,8 +378,13 @@ export async function localScore(
     copy = await Deno.realPath(
       await Deno.makeTempDir({ prefix: "harvester-score-" }),
     );
+    const started = performance.now();
     await copyCheckout(real, copy, deadline);
-    const ran = await quality(copy, deadline);
+    // Removing the copy takes no longer than making it did.
+    const ran = await quality(
+      copy,
+      deadline.sooner(performance.now() - started),
+    );
     if (ran.timedOut) return { kind: "failed", where, reason: NOT_FINISHED };
     const result = parseQuality(hide(ran.stdout));
     if (!result) {

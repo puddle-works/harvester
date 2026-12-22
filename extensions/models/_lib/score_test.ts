@@ -304,11 +304,27 @@ Deno.test("the dependency suggestion follows what the audit found", () => {
   });
   assertStringIncludes(outage.gaps[0].suggestion, "run the review again");
   assertEquals(outage.gaps[0].reaches, null);
-  assertStringIncludes(
+  assertEquals(
     lines(outage)[2],
-    "the dependency audit could not finish",
+    "The two differ at the same version, 2026.01.02.1: the scoring rules or the checkout may have changed since it was published. It may only be that the dependency audit could not finish: run the review again.",
   );
   assertStringIncludes(lines(outage)[3], "may not be lost");
+
+  // With something else to earn too, the audit is not the only reason.
+  const both = reviewScore(
+    registry(),
+    read(
+      scorecard({
+        "dependency-trust": { earned: 0, status: "missing" },
+        "license-file": { earned: 0, status: "missing" },
+      }, { warnings: [audit("outage")] }),
+      "2026.02.03.1",
+    ),
+  );
+  assertEquals(
+    lines(both)[2],
+    "The two differ: the published version (2026.01.02.1) may be older than the checkout (2026.02.03.1). Part of it may be that the dependency audit could not finish.",
+  );
 
   // A re-run won't earn the points when something else is wrong too.
   for (

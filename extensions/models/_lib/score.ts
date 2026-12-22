@@ -272,11 +272,7 @@ function isLower(a: string, b: string): boolean {
 function differenceLine(
   registry: RegistryScore,
   version: string | null,
-  outage: boolean,
 ): string {
-  if (outage) {
-    return "The two differ because the dependency audit could not finish: run the review again.";
-  }
   if (version && version === registry.version) {
     return `The two differ at the same version, ${version}: the scoring rules or the checkout may have changed since it was published.`;
   }
@@ -353,8 +349,13 @@ export function reviewScore(
   if (
     registry.percentage !== null && registry.percentage !== score.percentage
   ) {
-    const audit = open.some((f) => f.id === "dependency-trust") && outage;
-    items.push({ text: differenceLine(registry, version, audit) });
+    const unaudited = outage && open.some((f) => f.id === "dependency-trust");
+    const audit = !unaudited
+      ? ""
+      : open.length === 1
+      ? " It may only be that the dependency audit could not finish: run the review again."
+      : " Part of it may be that the dependency audit could not finish.";
+    items.push({ text: differenceLine(registry, version) + audit });
   }
   gaps.forEach((gap, i) => items.push({ text: gapLine(gap, open[i]) }));
   if (gaps.length === 0) {

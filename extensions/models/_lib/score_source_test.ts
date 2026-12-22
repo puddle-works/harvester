@@ -173,6 +173,43 @@ Deno.test("the checkout is the same after a run, and the copy holds its uncommit
   });
 });
 
+Deno.test("files behind a folder that a link has replaced are not copied", async () => {
+  await withCheckout(async (root, dir) => {
+    await Deno.mkdir(`${dir}/a/b`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/a/b/deep.ts`, "deep");
+    await git(dir, "add", "-A");
+    // sub leads out of the checkout, a to another folder in it.
+    await Deno.mkdir(`${root}/elsewhere/b`, { recursive: true });
+    await Deno.writeTextFile(`${root}/elsewhere/code.ts`, "outside");
+    await Deno.remove(`${dir}/sub`, { recursive: true });
+    await Deno.symlink("../elsewhere", `${dir}/sub`);
+    await Deno.rename(`${dir}/a`, `${dir}/moved`);
+    await Deno.symlink("moved", `${dir}/a`);
+    const got = await run(root, async (at) => {
+      assert(!await exists(`${at}/sub`), "sub was copied");
+      assertEquals(await Deno.readTextFile(`${at}/moved/b/deep.ts`), "deep");
+      assertEquals(await Deno.readLink(`${at}/a`), "moved");
+      return printed(RESULT);
+    });
+    assertEquals(got.kind, "read", JSON.stringify(got));
+  });
+});
+
+Deno.test("quality leaves the time it takes to remove the copy", async () => {
+  await withCheckout(async (root, dir) => {
+    for (let i = 0; i < 1_500; i++) {
+      await Deno.writeTextFile(`${dir}/sub/${i}.txt`, "x");
+    }
+    const deadline = new Deadline(20_000);
+    let spare = 0;
+    await localScore("@acme/tool", REPO, root, deadline, (_, left) => {
+      spare = deadline.left() - left.left();
+      return Promise.resolve(printed(RESULT));
+    });
+    assert(spare > 20, `only ${spare} ms spare`);
+  });
+});
+
 Deno.test("the copy is removed when scoring fails, and the reason names the checkout", async () => {
   await withCheckout(async (root, dir) => {
     let copy = "";
