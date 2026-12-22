@@ -1,0 +1,79 @@
+{
+  "criteria": [
+    {
+      "id": "AC1",
+      "tests": [
+        "the recorded daily-processor result gives both scores, the difference and the one change left",
+        "each gap lacks what it hasn't earned and says the score it alone reaches",
+        "reviewScore writes the score resource and nothing else",
+        "the score review recipe takes both agreed phrases and answers as agreed"
+      ],
+      "manual": {
+        "check": "Ran the agreed phrase through the real puddlerouter hook in a throwaway swamp repo, with the recipe as a local entry: registry 100% (A), checkout 87% (B), one change worth +2 points; 4.6 s",
+        "by": "independent reviewer",
+        "passed": true
+      }
+    },
+    {
+      "id": "AC2",
+      "tests": [
+        "the recorded capture result has nothing left to earn, so no lines",
+        "the score review recipe takes both agreed phrases and answers as agreed"
+      ],
+      "manual": {
+        "check": "Ran the agreed phrase the same way: the answer was the sentence for an extension that earns every scored factor; 8.7 s",
+        "by": "independent reviewer",
+        "passed": true
+      }
+    },
+    {
+      "id": "AC3",
+      "tests": [
+        "the difference line names both versions, and only when the scores differ",
+        "the recorded daily-processor result gives both scores, the difference and the one change left"
+      ],
+      "manual": {
+        "check": "Real runs: @puddleworks/harvester gave 100% for 2026.12.18.5 against 93% for 2026.11.06.4 in ~/dev/harvester and said the published version may be older but its number is higher; @puddleworks/obsidian-daily-processor, at the same version, said the scoring rules or the checkout may have changed",
+        "by": "independent reviewer",
+        "passed": true
+      }
+    },
+    {
+      "id": "AC4",
+      "tests": [
+        "without a checkout of that extension, it says where it looked and why not",
+        "no checkout or no local score still gives the registry's score",
+        "reviewScore writes the score resource and nothing else"
+      ],
+      "manual": {
+        "check": "Real run on @swamp/git: the registry's 93% (A), and that it looked in ~/dev/swamp-extensions, which has no manifest.yaml",
+        "by": "independent reviewer",
+        "passed": true
+      }
+    },
+    {
+      "id": "AC5",
+      "tests": [
+        "the recorded capture result has nothing left to earn, so no lines",
+        "nothing left to earn is said only with 100% in the registry too",
+        "the score review recipe takes both agreed phrases and answers as agreed"
+      ],
+      "manual": {
+        "check": "Real run on @puddleworks/capture: the hook's answer was the agreed sentence, followed only by puddlerouter's own footer",
+        "by": "independent reviewer",
+        "passed": true
+      }
+    },
+    {
+      "id": "AC6",
+      "tests": [
+        "the checkout is the same after a run, and the copy holds its uncommitted state"
+      ],
+      "manual": {
+        "check": "HEAD and git status of ~/dev/obsidian-daily-processor, ~/dev/puddleworks-capture and ~/dev/harvester (which had an uncommitted change to .swamp.yaml) were the same before and after the real runs",
+        "by": "independent reviewer",
+        "passed": true
+      }
+    }
+  ]
+}

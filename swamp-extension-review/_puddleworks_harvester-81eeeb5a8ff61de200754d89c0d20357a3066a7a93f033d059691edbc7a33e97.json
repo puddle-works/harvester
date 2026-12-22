@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/harvester",
+  "version": "2026.12.22.1",
+  "reviewedAt": "2026-12-22T17:26:35Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "No credential argument or stored credential. childEnv drops only settings that point at other files, and the login stays with swamp. The stored score holds scores, versions, a repository URL and text; the home folder is shown as ~."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "reviewScore logs one structured line at completion: the name, two percentages and a count. Nothing sensitive. There is no line on entry, which is minor for a run of seconds."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "A registry failure throws before anything is written. A missing extension, a missing checkout, a failed quality run and a timeout are each an answer with a reason; the timeout answer was seen in real runs."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "174 tests pass, run once on the commit. Success and failure paths are covered with real throwaway Git checkouts and a stand-in for swamp. The 8 second constant itself has no test; it was checked by timing real runs."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "With a quality run that never ends, four runs through the real puddlerouter hook took 10.2 to 10.7 s of its 15 at load 5 to 6, each with the registry's score. ADR 0010 states and accepts that on a much busier computer puddlerouter can give up first. A re-run is safe: it writes only the score resource."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "reviewScore makes no direct HTTP call; it reads swamp's JSON. parseQuality refuses output without usable factors and points, and parseRegistryScore allows for missing fields."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "The copy is removed in finally, time is kept back for that, and children are killed at the deadline. No copy was left in the temporary folder after the real runs, six of which hit the limit."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "README and test examples use acme/tool. The README and ADR 0010 both give the limit as 8 seconds, matching the code. The recipe's source URL is a loopback address."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "ScoreSchema and the arguments are plain z.object without passthrough, and every score field is written. The _score test hook is z.any, like the other methods' hooks."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "The score resource has an infinite lifetime and keeps 52 versions, like the supply resource."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "reviewScore only reads and manages no outside resource."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "na",
+      "note": "reviewScore changes nothing outside its own data. The extension name and checkoutsDir are checked by pattern."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "One instance, score, of the spec score, written once per run and by no other method."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "reviewScore reads no stored data and writes through writeResource."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "2026.12.22.1 matches in the model and the manifest and has an upgrades entry. checkoutsDir has a default, so existing models keep working."
+    }
+  ]
+}
