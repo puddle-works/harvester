@@ -326,6 +326,18 @@ Deno.test("the dependency suggestion follows what the audit found", () => {
     "The two differ: the published version (2026.01.02.1) may be older than the checkout (2026.02.03.1). Part of it may be that the dependency audit could not finish.",
   );
 
+  // An unfinished audit can't be why the checkout scores higher.
+  const higher = reviewScore(
+    registry({ percentage: 75, grade: "B" }),
+    read(
+      scorecard({ "dependency-trust": { earned: 0, status: "missing" } }, {
+        warnings: [audit("outage")],
+      }),
+    ),
+  );
+  assertEquals(higher.local?.percentage, 87);
+  assert(!lines(higher)[2].includes("audit"), lines(higher)[2]);
+
   // A re-run won't earn the points when something else is wrong too.
   for (
     const mixed of [

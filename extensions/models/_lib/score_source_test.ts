@@ -7,16 +7,19 @@
 import {
   assert,
   assertEquals,
+  assertRejects,
   assertStringIncludes,
   assertThrows,
 } from "jsr:@std/assert@1";
 import {
   childEnv,
+  copyCheckout,
   Deadline,
   finish,
   type Finished,
   folderName,
   localScore,
+  OutOfTime,
   readInfo,
   repositoryKey,
   type RunQuality,
@@ -192,6 +195,45 @@ Deno.test("files behind a folder that a link has replaced are not copied", async
       return printed(RESULT);
     });
     assertEquals(got.kind, "read", JSON.stringify(got));
+  });
+});
+
+Deno.test("a folder that git spells two ways is still copied", async () => {
+  await withCheckout(async (root, dir) => {
+    // Git on a disk that ignores case lists both; elsewhere, Docs is just gone.
+    await git(dir, "config", "core.ignorecase", "false");
+    await Deno.mkdir(`${dir}/Docs`);
+    await Deno.writeTextFile(`${dir}/Docs/a.md`, "a");
+    await Deno.symlink("a.md", `${dir}/Docs/link`);
+    await git(dir, "add", "-A");
+    await Deno.rename(`${dir}/Docs`, `${dir}/docs`);
+    await Deno.writeTextFile(`${dir}/docs/b.md`, "b");
+    const got = await run(root, async (at) => {
+      const copied = (await Array.fromAsync(Deno.readDir(at)))
+        .find((e) => e.name.toLowerCase() === "docs")?.name;
+      assertEquals(await Deno.readTextFile(`${at}/${copied}/link`), "a");
+      assertEquals(await Deno.readTextFile(`${at}/${copied}/b.md`), "b");
+      return printed(RESULT);
+    });
+    assertEquals(got.kind, "read", JSON.stringify(got));
+  });
+});
+
+Deno.test("copying stops while there is time left to remove the copy", async () => {
+  await withCheckout(async (root, dir) => {
+    const to = `${root}/copy`;
+    await Deno.mkdir(to);
+    // Plenty of time until the first file is there, then a sliver, never none.
+    class Sliver extends Deadline {
+      override left(): number {
+        return [...Deno.readDirSync(to)].length > 0 ? 0.001 : 20_000;
+      }
+    }
+    await assertRejects(
+      () => copyCheckout(dir, to, new Sliver(20_000)),
+      OutOfTime,
+    );
+    assertEquals([...Deno.readDirSync(to)].length, 1);
   });
 });
 

@@ -230,7 +230,11 @@ function staysInside(path: string, target: string): boolean {
  * too, so nothing in the copy can lead back to it. Stops while there is still
  * as much time left to remove the copy as making it took.
  */
-async function copyCheckout(from: string, to: string, deadline: Deadline) {
+export async function copyCheckout(
+  from: string,
+  to: string,
+  deadline: Deadline,
+) {
   const listed = await git(
     from,
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -252,7 +256,8 @@ async function copyCheckout(from: string, to: string, deadline: Deadline) {
       behindLink.add(folder);
       return false;
     }
-    await Deno.mkdir(`${to}/${folder}`);
+    // Already there when git spells one folder two ways, such as Docs and docs.
+    await Deno.mkdir(`${to}/${folder}`, { recursive: true });
     made.add(folder);
     return true;
   };
@@ -277,7 +282,10 @@ async function copyCheckout(from: string, to: string, deadline: Deadline) {
     else {
       const target = await Deno.readLink(`${from}/${path}`);
       if (staysInside(path, target)) {
-        await Deno.symlink(target, `${to}/${path}`);
+        await Deno.symlink(target, `${to}/${path}`).catch((error) => {
+          // The same link, listed under both spellings.
+          if (!(error instanceof Deno.errors.AlreadyExists)) throw error;
+        });
       }
     }
   }

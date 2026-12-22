@@ -349,7 +349,9 @@ export function reviewScore(
   if (
     registry.percentage !== null && registry.percentage !== score.percentage
   ) {
-    const unaudited = outage && open.some((f) => f.id === "dependency-trust");
+    // An unfinished audit only ever lowers the checkout's score.
+    const unaudited = outage && registry.percentage > score.percentage &&
+      open.some((f) => f.id === "dependency-trust");
     const audit = !unaudited
       ? ""
       : open.length === 1
