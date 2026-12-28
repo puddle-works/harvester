@@ -463,6 +463,12 @@ export function renderSupply(
       collectives.map((c) => `@${c}`).join(", ") || "none"
     }. Read from the registry and each repository's swamp-extension-review files. Harvester opened no issue and changed nothing.`,
     "",
+    unchecked.length
+      ? `Partial coverage: ${unchecked.length} ${
+        unchecked.length === 1 ? "extension" : "extensions"
+      } not checked. These are read first next time.`
+      : "Coverage complete: no extensions left unchecked.",
+    "",
     "| Extension | Version | Barriers |",
     "| --- | --- | --- |",
     ...sorted.map((a) =>

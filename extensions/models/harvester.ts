@@ -14,8 +14,9 @@
  * issues and opens none: it never runs `gh`.
  *
  * `checkCapture` asks a Capture behavior in the same repository whether a
- * call's need is already requested, and adds the call's platform as a
- * requester to a close match. It never logs a new request.
+ * call's need is already requested. It can report matches without adding a
+ * requester, or add the call's platform to a close match. It never logs a new
+ * request.
  *
  * `reviewScore` puts one extension's registry score beside a local
  * `swamp extension quality` run and says what would earn each missing point.
@@ -629,6 +630,9 @@ const SupplySchema = z.object({
   unreadable: z.array(z.string()),
   // Older assessments predate this field.
   unchecked: z.array(z.string()).default([]),
+  // Earlier assessments have no coverage summary until the next run.
+  uncheckedCount: z.number().int().nonnegative().optional(),
+  partial: z.boolean().optional(),
   assessments: z.array(z.object({
     extension: z.string(),
     version: z.string().nullable(),
@@ -684,7 +688,7 @@ const ScoreSchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.22.1",
+  version: "2026.12.28.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -772,6 +776,12 @@ export const model = {
       toVersion: "2026.12.22.1",
       description:
         "Adds reviewScore, which compares one extension's registry score with a local quality run and says what would earn each missing point, its score resource, and the checkoutsDir setting (~/dev unless set). Everything stored is unchanged.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.28.1",
+      description:
+        "Adds a read-only Capture check and reports partial supply coverage, retrying unchecked extensions first. Existing calls and assessments are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -872,7 +882,7 @@ export const model = {
     },
     checkCapture: {
       description:
-        "Ask Capture whether an open call's need is already requested there. When the closest request scores at least minScore, add the call's platform to it as a requester (sourceRef harvester:<call id>), so the need gathers its requesters instead of a repeat. " +
+        "Ask Capture whether an open call's need is already requested there. With readOnly, report matches without changing requesters; otherwise, when the closest request scores at least minScore, add the call's platform as a requester (sourceRef harvester:<call id>). " +
         "A lower match or none is only recorded on the call, for a person to decide; Harvester never logs a new request. " +
         "Once a call is added to a request it stays with that one: a rerun, even one where another request now scores higher or Capture can't be asked, adds it nowhere else and keeps the link. " +
         "A failed add_requester is tried again on the same request next time.",
@@ -887,6 +897,9 @@ export const model = {
         minScore: z.coerce.number().min(0.5).max(1).default(0.8).describe(
           "The lowest match score that adds the requester. Below it, the match is recorded as possible.",
         ),
+        readOnly: z.boolean().default(false).describe(
+          "Report matches without adding any requester in Capture.",
+        ),
         _capture: z.any().optional().describe(
           "Test hook: a Capture stub.",
         ),
@@ -900,6 +913,7 @@ export const model = {
           capture: string;
           as: string;
           minScore: number;
+          readOnly?: boolean;
           _capture?: CapturePort;
           _exec?: SwampExec;
         },
@@ -963,6 +977,18 @@ export const model = {
               : { ...previous!, checkedAt, error: NOT_LISTED_FAILED };
           }
           const judged = judgeMatches(matches, args.minScore, previous);
+          if (args.readOnly && !alreadyAdded && judged.outcome === "added") {
+            // A previously failed addition may have succeeded remotely; keep
+            // that uncertainty rather than losing its existing request link.
+            return kept
+              ? { ...previous!, checkedAt, request: judged.request }
+              : {
+                checkedAt,
+                outcome: "possible",
+                request: judged.request,
+                error: null,
+              };
+          }
           try {
             if (judged.outcome === "added" && judged.request && !alreadyAdded) {
               await capture.addRequester(judged.request.id, {
@@ -1294,7 +1320,7 @@ export const model = {
     },
     assessSupply: {
       description:
-        "Assess every extension in your own collectives for adoption barriers, from the registry entry and the repository's swamp-extension-review files, and draft one GitHub issue per extension with barriers, for that extension's own repository, with a note to send it for BACKLOG.md when the repository is not on GitHub. Opens no issue, never runs gh, tracks nothing and changes no extension.",
+        "Assess every extension in your own collectives for adoption barriers, from the registry entry and the repository's swamp-extension-review files, and draft one GitHub issue per extension with barriers, for that extension's own repository, with a note to send it for BACKLOG.md when the repository is not on GitHub. Count incomplete reads and retry those extensions first next time. Opens no issue, never runs gh, tracks nothing and changes no extension.",
       arguments: z.object({ _registry: Registry, _supply: Supply }),
       execute: async (
         args: { _registry?: RegistryPort; _supply?: SupplySource },
@@ -1319,7 +1345,14 @@ export const model = {
         const assessments: Assessment[] = [];
         const unreadable: string[] = [];
         const unchecked: { extension: string; reason: string }[] = [];
-        for (const name of [...new Set(names)].sort()) {
+        const previous = await context.readResource?.("supply");
+        const retry = new Set(
+          z.array(z.string()).catch([]).parse(previous?.unchecked),
+        );
+        const ordered = [...new Set(names)].sort((a, b) =>
+          Number(retry.has(b)) - Number(retry.has(a)) || a.localeCompare(b)
+        );
+        for (const name of ordered) {
           try {
             const facts = parseSupply(await source.info(name));
             let reviews: Review[] | null | undefined = null;
@@ -1346,6 +1379,12 @@ export const model = {
           } catch (error) {
             // One unreadable extension must not lose the others.
             unreadable.push(name);
+            if (!unchecked.some((u) => u.extension === name)) {
+              unchecked.push({
+                extension: name,
+                reason: error instanceof Error ? error.message : String(error),
+              });
+            }
             context.logger.warn("Could not read {e}: {error}", {
               e: name,
               error: error instanceof Error ? error.message : String(error),
@@ -1364,6 +1403,8 @@ export const model = {
           collectives,
           unreadable,
           unchecked: unchecked.map((u) => u.extension),
+          uncheckedCount: unchecked.length,
+          partial: unchecked.length > 0,
           assessments,
         });
         const data = await context.writeResource("supply", "supply", stored);

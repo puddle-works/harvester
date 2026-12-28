@@ -1021,6 +1021,9 @@ Deno.test("assessSupply assesses only your own collectives and drafts GitHub iss
       draft: Record<string, unknown> | null;
     }[];
     unreadable: string[];
+    unchecked: string[];
+    uncheckedCount: number;
+    partial: boolean;
   };
   const by = Object.fromEntries(data.assessments.map((a) => [a.extension, a]));
   assertEquals(by["@acme/tool"].barriers, []);
@@ -1045,6 +1048,8 @@ Deno.test("assessSupply assesses only your own collectives and drafts GitHub iss
     externalRef: "harvester-supply:@acme/bare@1.0.0",
   });
   assertEquals(data.unreadable, ["@acme/broken"]);
+  assertEquals(data.unchecked, ["@acme/broken"]);
+  assertEquals([data.partial, data.uncheckedCount], [true, 1]);
   // It writes its own two outputs and nothing else.
   assertEquals(getWrittenFiles().map((f) => f.specName), ["supplyReport"]);
   const md = getWrittenFiles().find((f) => f.specName === "supplyReport");
@@ -1096,6 +1101,75 @@ Deno.test("a failed review read is not checked this run, never a barrier", async
       "@acme/tool: review rubric not checked this run (GitHub rate limit (403))",
     ),
   );
+});
+
+Deno.test("assessSupply counts incomplete reads and retries them first until coverage is complete", async () => {
+  let failures = new Set(["bravo", "zulu"]);
+  const asked: string[] = [];
+  const supply: SupplySource = {
+    info: (name) => {
+      asked.push(name);
+      return Promise.resolve({
+        name,
+        latestVersion: "1.0.0",
+        labels: ["x"],
+        license: "MIT",
+        repository: `https://github.com/acme/${name.slice(6)}`,
+        repositoryVerified: true,
+        score: { percentage: 100 },
+        pullCount: 3,
+        updatedAt: "2026-11-20T00:00:00Z",
+      });
+    },
+    reviews: (repo) => {
+      const name = repo.split("/").at(-1)!;
+      return failures.has(name)
+        ? Promise.reject(new Error(name === "bravo" ? "rate limit" : "timeout"))
+        : Promise.resolve([]);
+    },
+  };
+  const reg: RegistryPort = {
+    ...registry(),
+    list: () => Promise.resolve(["@acme/zulu", "@acme/alpha", "@acme/bravo"]),
+  };
+  const run = async (previous?: Record<string, unknown>) => {
+    const result = createModelTestContext({
+      storedResources: previous ? { supply: previous } : {},
+    });
+    await model.methods.assessSupply.execute(
+      { _registry: reg, _supply: supply },
+      result.context,
+    );
+    return {
+      data: result.getWrittenResources()[0].data as unknown as {
+        unchecked: string[];
+        uncheckedCount: number;
+        partial: boolean;
+      },
+      report: result.getWrittenFiles()[0].text ?? "",
+    };
+  };
+
+  const first = await run();
+  assertEquals(asked.splice(0), ["@acme/alpha", "@acme/bravo", "@acme/zulu"]);
+  assertEquals(first.data.unchecked, ["@acme/bravo", "@acme/zulu"]);
+  assertEquals([first.data.partial, first.data.uncheckedCount], [true, 2]);
+  assert(first.report.includes("Partial coverage"));
+  assert(first.report.includes("2 extensions not checked"));
+
+  failures = new Set(["zulu"]);
+  const second = await run(first.data);
+  assertEquals(asked.splice(0), ["@acme/bravo", "@acme/zulu", "@acme/alpha"]);
+  assertEquals(second.data.unchecked, ["@acme/zulu"]);
+  assertEquals([second.data.partial, second.data.uncheckedCount], [true, 1]);
+  assert(second.report.includes("Partial coverage"));
+
+  failures.clear();
+  const third = await run(second.data);
+  assertEquals(asked, ["@acme/zulu", "@acme/alpha", "@acme/bravo"]);
+  assertEquals(third.data.unchecked, []);
+  assertEquals([third.data.partial, third.data.uncheckedCount], [false, 0]);
+  assert(third.report.includes("Coverage complete"));
 });
 
 Deno.test("the only commands Harvester runs are swamp and git, never gh or bd", async () => {
@@ -1317,6 +1391,66 @@ Deno.test("checkCapture adds the call's platform to a request that already asks 
     note: "Find secrets committed anywhere in git history",
   }]);
   assertEquals([check.outcome, check.request?.number], ["added", 9]);
+});
+
+Deno.test("read-only checkCapture reports close matches without any requester write", async () => {
+  const failed: CaptureCheck = {
+    checkedAt: "2026-12-18T10:00:00.000Z",
+    outcome: "failed",
+    request: match(0.9),
+    error: "previous add timed out",
+  };
+  const added: CaptureCheck = { ...failed, outcome: "added", error: null };
+  for (const previous of [null, failed, added]) {
+    const call = {
+      ...secretsCall.calls["secrets-in-history"],
+      capture: previous,
+    };
+    const { context, getWrittenResources } = createModelTestContext({
+      storedResources: {
+        candidates: { candidates: {}, calls: { "secrets-in-history": call } },
+      },
+    });
+    const methods: string[] = [];
+    const args = model.methods.checkCapture.arguments.parse({
+      call: "secrets-in-history",
+      readOnly: true,
+      _exec: (argv: string[]) => {
+        methods.push(argv[3]);
+        if (argv[3] !== "find_similar") {
+          return Promise.reject(new Error("requester writes are forbidden"));
+        }
+        return Promise.resolve({
+          success: true,
+          stdout: new TextEncoder().encode(JSON.stringify({
+            dataArtifacts: [{
+              name: "similar-latest",
+              attributes: {
+                format: "puddleworks.dev/capture-similar/v1",
+                matches: [match(0.9)],
+              },
+            }],
+          })),
+          stderr: new Uint8Array(),
+        });
+      },
+    });
+    await model.methods.checkCapture.execute(args, context);
+    assertEquals(methods, ["find_similar"]);
+    const data = getWrittenResources()[0].data as unknown as {
+      calls: Record<string, { capture: CaptureCheck }>;
+    };
+    const check = data.calls["secrets-in-history"].capture;
+    assertEquals(check.request?.id, "req-9");
+    assertEquals(check.outcome, previous?.outcome ?? "possible");
+    assertEquals(
+      reportOf(check).includes("is one of its requesters"),
+      previous?.outcome === "added",
+    );
+    if (previous?.outcome === "failed") {
+      assertEquals(check.error, previous.error);
+    }
+  }
 });
 
 Deno.test("checkCapture only records a match below minScore, and adds nobody", async () => {

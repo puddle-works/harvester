@@ -283,6 +283,13 @@ swamp model method run harvester assessSupply
 It writes the `supply` resource (barriers per extension) and a markdown file
 (`supplyReport`, instance `supply-md`).
 
+If a registry or review read fails, the assessment reports partial coverage and
+counts the extensions it could not finish, without treating an unchecked review
+as a barrier. The `unchecked` list, `uncheckedCount`, and `partial` fields are
+stored in `supply`; the next run reads those extensions first. A later complete
+run clears the list and reports complete coverage. Older assessments gain the
+coverage summary on their next run.
+
 ### GitHub issue drafts
 
 Lowering a barrier improves an extension you already own, so it is an issue in
@@ -445,6 +452,18 @@ stand out, instead of the same need sitting in Capture several times.
 swamp model method run harvester checkCapture --input call=secrets-in-history
 ```
 
+For the Desk's weekly check, use read-only mode explicitly:
+
+```sh
+swamp model method run harvester checkCapture --input '{"call":"secrets-in-history","readOnly":true}'
+```
+
+Read-only mode records what it found in Harvester but never adds a requester in
+Capture. It reports even a close match as possible, for a person to decide. It
+keeps an earlier confirmed addition or an unconfirmed failed addition, rather
+than claiming a failed addition succeeded. Without `readOnly`, the existing
+requester-adding behavior below remains the default.
+
 It runs Capture's `find_similar` with the call's need, then:
 
 - **A close match** (score at least `minScore`, 0.8 unless you set it): it runs
@@ -483,7 +502,7 @@ It needs a Capture behavior in the same swamp repository (`capture=` names it,
 who is a builder there (`as=`, or Capture's `defaultAs`). If Capture isn't there
 or fails, the call records why and nothing else changes; a call already added
 keeps its request, and the report adds why the last check failed. This is the
-only thing Harvester changes outside its own records
+only thing Harvester changes outside its own records when read-only mode is off
 ([ADR 0008](docs/adr/0008-check-capture-before-a-new-request.md)).
 
 ## Reaching an owner
