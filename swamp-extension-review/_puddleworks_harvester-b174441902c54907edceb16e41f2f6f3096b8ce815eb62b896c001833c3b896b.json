@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/harvester",
+  "version": "2026.12.28.1",
+  "reviewedAt": "2026-12-28T13:33:02Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "No credential handling changed."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "L1 fixed: a registry failure is reported once."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Failed registry and review reads are counted and retried first."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "176/176 with TMPDIR outside HOME (-rn and -cn); red 175/1 on 93a7439's supply.ts; 12 probes pass; 8 of 8 planted faults caught, including M6, which survived at 93a7439."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "The carry-over clears once reads complete, and drops names that left the collective (tested)."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Unchanged since 93a7439: readOnly defaults to false; the supply fields are optional."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "TMPDIR empty after every run."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "M1 fixed: the manifest ships only README.md and LICENSE besides the model and workflows, and the docs describe the archive correctly. No home paths or private names in the delta."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Unchanged."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Unchecked names that left the collective are dropped (now tested)."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Unchanged."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Unchanged."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Unchanged."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Read-only mode writes only Harvester's own record; the docs now name find_similar's own result."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Still 2026.12.28.1 (not published); the identity upgrade is unchanged and sound."
+    }
+  ]
+}
