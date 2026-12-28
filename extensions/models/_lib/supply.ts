@@ -482,6 +482,7 @@ export function renderSupply(
     out.push(`- ${name} could not be read from the registry.`);
   }
   for (const u of unchecked) {
+    if (unreadable.includes(u.extension)) continue;
     out.push(
       `- ${u.extension}: review rubric not checked this run (${u.reason}). Run again later; this is not a barrier.`,
     );

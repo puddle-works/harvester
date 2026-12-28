@@ -25,18 +25,22 @@ needs a reproducible dependency lock for offline resolution.
   coverage partial. The next assessment reads those extensions first; it clears
   them only when their reads complete or they leave the assessed collective. An
   unchecked review is not an adoption barrier.
-- Ship `deno.json` and `deno.lock` with the extension so its dependencies use
-  the recorded resolutions rather than whatever versions happen to be current.
+- Keep `deno.json` and `deno.lock` in the source repository for development.
+  Swamp's extension archive pins imported dependencies; it does not include
+  those project files. Desk #43 still needs the `2026.12.28.1` entry in its
+  tracked lockfile and an offline validation with the router on.
 - Keep explicit dependency specifiers in source, as the Swamp extension rules
   require. The Deno configuration excludes `no-import-prefix`, which otherwise
   objects to that existing convention when a configuration file is present.
 
 ## Consequences
 
-- Read-only mode still writes Harvester's own call record. It does not change
-  Capture or create an issue.
+- Read-only mode still writes Harvester's own call record, and Capture's
+  `find_similar` writes its own `similar-latest` result. It does not add a
+  Capture requester or create an issue.
 - Callers that omit `readOnly` can still add requesters; automation that must
-  avoid that write must set it on every call.
+  avoid that write must set it on every call. Desk #43's workflow test must
+  assert `readOnly: true`.
 - Old supply records need no migration. They gain the coverage summary when
   assessed again, and their existing unchecked list supplies retry priority.
 - A full offline run still needs the locked dependency contents in its cache;

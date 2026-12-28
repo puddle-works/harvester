@@ -192,6 +192,11 @@ swamp extension pull @puddleworks/harvester
 swamp model create @puddleworks/harvester harvester
 ```
 
+Swamp's extension archive pins imported dependencies. The source repository's
+`deno.json` and `deno.lock` support development but are not in that archive. For
+the Desk, adding Harvester `2026.12.28.1` to the tracked Desk lockfile and
+validating offline with the router on remain tasks for Desk #43.
+
 Then track extensions, record evidence and move them on:
 
 ```sh
@@ -459,10 +464,12 @@ swamp model method run harvester checkCapture --input '{"call":"secrets-in-histo
 ```
 
 Read-only mode records what it found in Harvester but never adds a requester in
-Capture. It reports even a close match as possible, for a person to decide. It
-keeps an earlier confirmed addition or an unconfirmed failed addition, rather
+Capture. Capture's `find_similar` still writes its own `similar-latest` result.
+Read-only mode reports even a close match as possible, for a person to decide.
+It keeps an earlier confirmed addition or an unconfirmed failed addition, rather
 than claiming a failed addition succeeded. Without `readOnly`, the existing
-requester-adding behavior below remains the default.
+requester-adding behavior below remains the default. Desk #43's workflow test
+must assert `readOnly: true`.
 
 It runs Capture's `find_similar` with the call's need, then:
 
@@ -500,9 +507,9 @@ decides whether to log it."
 It needs a Capture behavior in the same swamp repository (`capture=` names it,
 `capture` by default) of a version with `find_similar`, and someone acting in it
 who is a builder there (`as=`, or Capture's `defaultAs`). If Capture isn't there
-or fails, the call records why and nothing else changes; a call already added
-keeps its request, and the report adds why the last check failed. This is the
-only thing Harvester changes outside its own records when read-only mode is off
+or fails, the call records why; a call already added keeps its request, and the
+report adds why the last check failed. In addition to the `find_similar` result,
+requesters can change when read-only mode is off
 ([ADR 0008](docs/adr/0008-check-capture-before-a-new-request.md)).
 
 ## Reaching an owner

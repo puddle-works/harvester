@@ -13,8 +13,6 @@ repository: "https://github.com/puddle-works/harvester"
 additionalFiles:
   - README.md
   - LICENSE
-  - deno.json
-  - deno.lock
 models:
   - harvester.ts
 workflows:

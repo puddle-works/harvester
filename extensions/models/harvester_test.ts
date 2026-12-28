@@ -1105,10 +1105,15 @@ Deno.test("a failed review read is not checked this run, never a barrier", async
 
 Deno.test("assessSupply counts incomplete reads and retries them first until coverage is complete", async () => {
   let failures = new Set(["bravo", "zulu"]);
+  const registryFailures = new Set<string>();
+  let names = ["@acme/zulu", "@acme/alpha", "@acme/bravo"];
   const asked: string[] = [];
   const supply: SupplySource = {
     info: (name) => {
       asked.push(name);
+      if (registryFailures.has(name)) {
+        return Promise.reject(new Error("registry 503"));
+      }
       return Promise.resolve({
         name,
         latestVersion: "1.0.0",
@@ -1130,7 +1135,7 @@ Deno.test("assessSupply counts incomplete reads and retries them first until cov
   };
   const reg: RegistryPort = {
     ...registry(),
-    list: () => Promise.resolve(["@acme/zulu", "@acme/alpha", "@acme/bravo"]),
+    list: () => Promise.resolve(names),
   };
   const run = async (previous?: Record<string, unknown>) => {
     const result = createModelTestContext({
@@ -1166,10 +1171,50 @@ Deno.test("assessSupply counts incomplete reads and retries them first until cov
 
   failures.clear();
   const third = await run(second.data);
-  assertEquals(asked, ["@acme/zulu", "@acme/alpha", "@acme/bravo"]);
+  assertEquals(asked.splice(0), ["@acme/zulu", "@acme/alpha", "@acme/bravo"]);
   assertEquals(third.data.unchecked, []);
   assertEquals([third.data.partial, third.data.uncheckedCount], [false, 0]);
   assert(third.report.includes("Coverage complete"));
+
+  registryFailures.add("@acme/zulu");
+  const registryFailure = await run(third.data);
+  assertEquals(asked.splice(0), ["@acme/alpha", "@acme/bravo", "@acme/zulu"]);
+  assertEquals(registryFailure.data.unchecked, ["@acme/zulu"]);
+  assertEquals([
+    registryFailure.data.partial,
+    registryFailure.data.uncheckedCount,
+  ], [true, 1]);
+  assert(
+    registryFailure.report.includes(
+      "@acme/zulu could not be read from the registry.",
+    ),
+  );
+  assert(
+    !registryFailure.report.includes("@acme/zulu: review rubric not checked"),
+  );
+
+  registryFailures.clear();
+  const oldRecord = {
+    takenAt: "2026-12-22T00:00:00Z",
+    collectives: ["acme"],
+    unreadable: ["@acme/zulu"],
+    unchecked: registryFailure.data.unchecked,
+    assessments: [],
+  };
+  const retried = await run(oldRecord);
+  assertEquals(asked.splice(0), ["@acme/zulu", "@acme/alpha", "@acme/bravo"]);
+  assertEquals(retried.data.unchecked, []);
+  assertEquals([retried.data.partial, retried.data.uncheckedCount], [false, 0]);
+
+  names = ["@acme/bravo", "@acme/alpha"];
+  const departed = await run(registryFailure.data);
+  assertEquals(asked.splice(0), ["@acme/alpha", "@acme/bravo"]);
+  assertEquals(departed.data.unchecked, []);
+  assertEquals([departed.data.partial, departed.data.uncheckedCount], [
+    false,
+    0,
+  ]);
+  assert(departed.report.includes("Coverage complete"));
 });
 
 Deno.test("the only commands Harvester runs are swamp and git, never gh or bd", async () => {
@@ -1400,7 +1445,11 @@ Deno.test("read-only checkCapture reports close matches without any requester wr
     request: match(0.9),
     error: "previous add timed out",
   };
-  const added: CaptureCheck = { ...failed, outcome: "added", error: null };
+  const added: CaptureCheck = {
+    ...failed,
+    outcome: "added",
+    error: "Capture couldn't be asked: timed out",
+  };
   for (const previous of [null, failed, added]) {
     const call = {
       ...secretsCall.calls["secrets-in-history"],
@@ -1449,6 +1498,10 @@ Deno.test("read-only checkCapture reports close matches without any requester wr
     );
     if (previous?.outcome === "failed") {
       assertEquals(check.error, previous.error);
+    }
+    if (previous?.outcome === "added") {
+      assertEquals(check.error, null);
+      assert(!reportOf(check).includes("Last check:"));
     }
   }
 });
