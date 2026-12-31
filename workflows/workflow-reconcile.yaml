@@ -1,6 +1,6 @@
 id: 9f6a0eea-3728-442d-a935-cba35c847cca
 name: "@puddleworks/harvester-reconcile"
-description: Search the registry for every open need, then reassess each need against what exists and write the demand report.
+description: Bring open calls in as needs, search the registry for every open need, then reassess each need against what exists and write the demand report.
 version: 1
 tags:
   maxReruns: "3"
@@ -16,7 +16,17 @@ inputs:
 jobs:
   - name: reconcile
     steps:
+      - name: calls
+        task:
+          type: model_method
+          modelIdOrName: harvester
+          methodName: importCalls
+          inputs: {}
       - name: discover
+        dependsOn:
+          - step: calls
+            condition:
+              type: succeeded
         task:
           type: model_method
           modelIdOrName: harvester

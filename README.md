@@ -41,10 +41,10 @@ reuse · compose · adapt · build · defer
       └─ build or adapt? a draft request for Capture
 ```
 
-Each run of the `@puddleworks/harvester-reconcile` workflow searches the
-registry for every open need, records what is new or changed, and reassesses
-every open need. The answer is a report you read and a record other workflows
-can read.
+Each run of the `@puddleworks/harvester-reconcile` workflow brings the tracker's
+open calls in as needs, searches the registry for every open need, records what
+is new or changed, and reassesses every open need. The answer is a report you
+read and a record other workflows can read.
 
 ### Try it in five minutes
 
@@ -73,11 +73,12 @@ is licensed but not installed in this repository yet.
 
 ### Where needs come from
 
-| How                         | Command                                                                                                         | What is recorded                                                                                                  |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| A person or an agent asks   | `need` with `statement`, `by`, and optionally `criteria`, `importance` (1 to 5, default 3), `kind=agent`, `ref` | One need, with who asked and their reference.                                                                     |
-| Requests already in Capture | `importCapture` (`capture=` the Capture behavior, `as=` who reads, `scope=mine`, `available` or `shared`)       | Each request that still wants something built, with `capture:#12` as its reference. Closed ones are not imported. |
-| Repeated work Dredge found  | `importDredge --input path=<file>`, a `dredge-candidates/v1` file                                               | Each candidate scoring at least `minSwampability` (6), counted by how many threads it was seen in.                |
+| How                         | Command                                                                                                         | What is recorded                                                                                                      |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| A person or an agent asks   | `need` with `statement`, `by`, and optionally `criteria`, `importance` (1 to 5, default 3), `kind=agent`, `ref` | One need, with who asked and their reference.                                                                         |
+| Requests already in Capture | `importCapture` (`capture=` the Capture behavior, `as=` who reads, `scope=mine`, `available` or `shared`)       | Each request that still wants something built, with `capture:#12` as its reference. Closed ones are not imported.     |
+| Open calls in the tracker   | `importCalls`, which the reconcile workflow runs first                                                          | Each open call, by its platform, with `call:<id>` as its reference. A call closed later is marked closed on its need. |
+| Repeated work Dredge found  | `importDredge --input path=<file>`, a `dredge-candidates/v1` file                                               | Each candidate scoring at least `minSwampability` (6), counted by how many threads it was seen in.                    |
 
 **The same need twice is one need.** A need with the same reference as an
 existing one, or whose criteria share at least 60% of their words with an open
@@ -216,7 +217,6 @@ The same story is an automated test, the first of the needs tests in
 
 ### What it doesn't do yet
 
-- Calls from the harvest tracker are not yet brought in as needs.
 - It finds software outside the swamp registry only when you `offer` it.
 - It matches words, not meaning: a capability described in other words is missed
   until a criterion names that word as an alternative. The evidence shows what

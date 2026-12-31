@@ -39,10 +39,11 @@ parallel framework.
   satisfied, deferred, declined). A need that repeats an open one, by the same
   source ref or criteria overlapping at least 60% (Jaccard on stemmed terms),
   adds its source there. Demand is frequency × importance.
-- **Sources of demand**: `need` for people and agents; `importCapture` reads
-  Capture's `capture-request-list/v1`; `importDredge` reads a
-  `dredge-candidates/v1` document and checks its checksum as Dredge's receiver
-  does. Harvester never logs a Capture request (ADR 0008 still holds).
+- **Sources of demand**: `need` for people and agents; `importCalls` for the
+  tracker's open calls; `importCapture` reads Capture's
+  `capture-request-list/v1`; `importDredge` reads a `dredge-candidates/v1`
+  document and checks its checksum as Dredge's receiver does. Harvester never
+  logs a Capture request (ADR 0008 still holds).
 - **Supply** comes from the Swamp CLI, as the rest of Harvester already reads
   it: `swamp extension search` per need (20 hits) and `swamp extension info` for
   new or changed hits and for capabilities an open need relies on. A query is
@@ -86,7 +87,7 @@ parallel framework.
   rate-limit costs.
 - Capture requests and Dredge candidates are read, never written. A request
   closed in Capture updates its source's status; a person resolves the need.
-- Calls (stage 0 of the Skelton tracker) are not yet needs; bringing them in is
-  the next step (GAP-ANALYSIS D6).
+- Calls (stage 0 of the Skelton tracker) become needs through `importCalls`,
+  which the reconcile workflow runs first; the call itself is unchanged.
 - The ledger is one document. With hundreds of needs and capabilities it stays
   small (tens of kilobytes); a much larger catalogue would need splitting.

@@ -2404,3 +2404,31 @@ Deno.test("the Capture list port runs list_requests with JSON inputs and reads i
   });
   assertEquals(out.items, []);
 });
+
+Deno.test("open calls become needs once, by their platform; a call closed later is marked on its need", async () => {
+  const h = harvester();
+  await h.run("call", {
+    id: "deploy-previews",
+    need: "A preview environment for every deploy",
+    platform: "Developer platform",
+  });
+  await h.run("importCalls", { _now: DAY1 });
+  await h.run("importCalls", { _now: DAY1 });
+  const needs = Object.values(h.ledger().needs);
+  assertEquals(
+    needs.map((
+      n,
+    ) => [n.statement, n.sources.map((s) => [s.kind, s.ref, s.by])]),
+    [["A preview environment for every deploy", [[
+      "call",
+      "call:deploy-previews",
+      "Developer platform",
+    ]]]],
+  );
+  await h.run("closeCall", {
+    id: "deploy-previews",
+    note: "Met by @acme/previews",
+  });
+  await h.run("importCalls", { _now: DAY8 });
+  assertEquals(Object.values(h.ledger().needs)[0].sources[0].status, "closed");
+});

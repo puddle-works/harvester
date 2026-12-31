@@ -826,7 +826,7 @@ export const model = {
     {
       toVersion: "2026.12.31.1",
       description:
-        "Adds demand and supply reconciliation: need, importCapture, importDredge, offer, discover, reconcile, verify and resolve, the ledger and reconciliation resources and the demandReport file. Existing tracked extensions, calls and assessments are unchanged.",
+        "Adds demand and supply reconciliation: need, importCalls, importCapture, importDredge, offer, discover, reconcile, verify and resolve, the ledger and reconciliation resources and the demandReport file. Existing tracked extensions, calls and assessments are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -1003,6 +1003,49 @@ export const model = {
             closed,
             more: list.truncated ? " (more than 1000: not all read)" : "",
           },
+        );
+        return { dataHandles: [await saveLedger(context, ledger)] };
+      },
+    },
+
+    importCalls: {
+      description:
+        "Record each open call for capabilities as a need with a call source naming the call and its platform, so calls are reconciled with everything else. A rerun adds nothing twice; a closed call's need keeps its history and is marked closed on its source, for a person to resolve.",
+      arguments: z.object({ _now: Now }),
+      execute: async (args: { _now?: string }, context: Ctx) => {
+        const now = args._now ?? new Date().toISOString();
+        const state = await load(context);
+        const ledger = await loadLedger(context);
+        let added = 0, merged = 0, closed = 0;
+        for (const call of Object.values(state.calls)) {
+          const ref = `call:${call.id}`;
+          const existing = Object.values(ledger.needs).flatMap((n) => n.sources)
+            .find((s) => s.kind === "call" && s.ref === ref);
+          const status = call.closedAt ? "closed" : "open";
+          if (existing) {
+            if (existing.status !== status) {
+              existing.status = status;
+              if (call.closedAt) closed++;
+            }
+            continue;
+          }
+          if (call.closedAt) continue;
+          const r = addNeed(ledger, {
+            statement: call.need,
+            source: {
+              kind: "call",
+              ref,
+              by: call.platform,
+              at: call.openedAt,
+              status,
+            },
+          }, now);
+          if (r.merged) merged++;
+          else added++;
+        }
+        context.logger.info(
+          "Calls: {added} new needs, {merged} repeats of existing needs, {closed} calls closed since",
+          { added, merged, closed },
         );
         return { dataHandles: [await saveLedger(context, ledger)] };
       },
