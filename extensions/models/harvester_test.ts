@@ -1690,7 +1690,7 @@ Deno.test("checkCapture records a failed add_requester with its request, and the
   ]);
   assert(rerun.check.checkedAt !== "2026-12-18T10:00:00.000Z");
   assertEquals(rerun.check.error, null);
-  // Asking Capture fails: still req-9, still to try.
+  // Asking Capture fails: still req-9, still to try, and the reason says so.
   const down = await checkCapture(new Error("timed out"), 0.8, {
     previous: check,
   });
@@ -1699,6 +1699,7 @@ Deno.test("checkCapture records a failed add_requester with its request, and the
     "failed",
     "req-9",
   ]);
+  assertEquals(down.check.error, "Capture couldn't be asked: timed out");
 });
 
 Deno.test("checkCapture never retries a failed add on a request Capture no longer lists, and adds the call nowhere else", async () => {
@@ -2457,4 +2458,19 @@ Deno.test("open calls become needs once, by their platform; a call closed later 
   });
   await h.run("importCalls", { _now: DAY8 });
   assertEquals(Object.values(h.ledger().needs)[0].sources[0].status, "closed");
+});
+
+Deno.test("a call's need and platform must be given and short enough to pass to Capture", () => {
+  const args = (need: string, platform = "Platform") =>
+    model.methods.call.arguments.safeParse({ id: "x", need, platform }).success;
+  assertEquals(
+    [
+      args("A need"),
+      args(""),
+      args("  "),
+      args("n".repeat(501)),
+      args("A need", ""),
+    ],
+    [true, false, false, false, false],
+  );
 });

@@ -538,6 +538,7 @@ async function ampReviews(url: string): Promise<ReviewFile[] | null> {
     const signal = AbortSignal.timeout(GIT_TIMEOUT_MS);
     const result = await new Deno.Command("git", {
       args,
+      stdin: "null",
       stdout: "piped",
       // Piped stderr would be held open by git-remote-http after git is
       // killed, so .output() would outlive the timeout.
@@ -830,7 +831,7 @@ export const model = {
     {
       toVersion: "2026.12.31.1",
       description:
-        "Adds demand and supply reconciliation: need, importCalls, importCapture, importDredge, offer, discover, reconcile, verify and resolve, the ledger and reconciliation resources and the demandReport file. Existing tracked extensions, calls and assessments are unchanged.",
+        "Adds demand and supply reconciliation: need, importCalls, importCapture, importDredge, offer, discover, reconcile, verify and resolve, the ledger and reconciliation resources and the demandReport file. assessSupply issue drafts put @names and #numbers in code spans, and checkCapture no longer retries a request Capture lists as a duplicate. Existing tracked extensions, calls and assessments are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -1451,10 +1452,12 @@ export const model = {
         id: z.string().describe(
           "Short lower-case id, such as fast-onboarding.",
         ),
-        need: z.string().describe(
+        need: z.string().trim().min(1).max(500).describe(
           "The capability needed and who would use it.",
         ),
-        platform: z.string().describe("The platform area posting the call."),
+        platform: z.string().trim().min(1).max(200).describe(
+          "The platform area posting the call.",
+        ),
         follows: z.string().optional().describe(
           "A tracked extension, adopted or since retired, whose use led to this need (the diagram's 6 to 0 arrow).",
         ),
@@ -1574,7 +1577,7 @@ export const model = {
               };
             }
             return kept
-              ? { ...previous!, error }
+              ? { ...previous!, error: `Capture couldn't be asked: ${error}` }
               : { checkedAt, outcome: "failed", request: null, error };
           }
           if (
