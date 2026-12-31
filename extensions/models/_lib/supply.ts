@@ -373,6 +373,19 @@ function reviewResult(
   };
 }
 
+/**
+ * Put `@name` and `#123` in code spans, so an issue body never mentions a
+ * person or team (an extension name such as `@acme/tool` reads as one) or
+ * links another issue. Inside a URL GitHub links neither, so those are left
+ * alone, and the reference line is never changed, so a search still finds it.
+ */
+export function quiet(text: string): string {
+  return text.replace(
+    /(^|[\s(,;:"'])([@#][A-Za-z0-9][\w./-]*[\w/])/g,
+    "$1`$2`",
+  );
+}
+
 function draftFor(a: Omit<Assessment, "draft">): IssueDraft {
   const name = a.extension;
   const version = a.version ?? "unpublished";
@@ -381,9 +394,11 @@ function draftFor(a: Omit<Assessment, "draft">): IssueDraft {
     title: `Lower the adoption barriers in ${name}`.slice(0, 200),
     // Paragraphs, so the list and the last line stay apart when rendered.
     description: [
-      `Harvester's supply-side assessment of ${name} ${version} found what may stop another team adopting it:`,
+      quiet(
+        `Harvester's supply-side assessment of ${name} ${version} found what may stop another team adopting it:`,
+      ),
       "",
-      ...a.barriers.map((b) => `- ${b.text}`),
+      ...a.barriers.map((b) => `- ${quiet(b.text)}`),
       "",
       "Done when a new assessment of the next published version finds none of these.",
       "",

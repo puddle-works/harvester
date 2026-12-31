@@ -131,6 +131,25 @@ Deno.test("deprecated and yanked extensions say so with the registry's reason", 
   assert(a.barriers[0].text.includes("Use @pw/next"));
 });
 
+Deno.test("an issue draft never mentions a person or another issue from registry text", () => {
+  const a = assess(
+    parseSupply(info({
+      deprecatedAt: "2026-11-25T00:00:00Z",
+      deprecationReason: "Replaced (see #12), ask @alice or use @pw/next.",
+      repository: "https://ampcode.com/@pw/Tool",
+    })),
+    null,
+    NOW,
+  );
+  // The stored barrier keeps the registry's words.
+  assert(a.barriers[0].text.includes("ask @alice or use @pw/next."));
+  const body = a.draft!.description;
+  assert(body.includes("(see `#12`), ask `@alice` or use `@pw/next`."), body);
+  // A URL keeps its @, and nothing outside a code span starts with @ or #.
+  assert(body.includes("https://ampcode.com/@pw/Tool"), body);
+  assertEquals(body.match(/(^|\s)[@#]\w/gm), null);
+});
+
 Deno.test("the review that counts is the latest one of the published version", () => {
   const reviews = [
     review("2026.11.20.1", "2026-11-20T11:00:00Z", {
@@ -196,7 +215,7 @@ Deno.test("a draft is a GitHub issue: title, description ending in the external 
   assertEquals(a.draft, {
     title: "Lower the adoption barriers in @pw/tool",
     description: [
-      "Harvester's supply-side assessment of @pw/tool 2026.11.20.1 found what may stop another team adopting it:",
+      "Harvester's supply-side assessment of `@pw/tool` 2026.11.20.1 found what may stop another team adopting it:",
       "",
       ...a.barriers.map((b) => `- ${b.text}`),
       "",

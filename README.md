@@ -538,6 +538,10 @@ drafts one GitHub issue with four fields:
 | `repository`  | The extension's repository, as the registry gives it. This is where the issue goes. It is empty when the registry links none; the report says so and you find the repository yourself. |
 | `externalRef` | `harvester-supply:<extension>@<version>`. One version always gets the same reference, and a new version gets a new one.                                                                |
 
+In the description, every `@name` and `#number`, the extension's own name
+included, is put in a code span, so the issue mentions no person or team and
+links no other issue. The reference line is left as it is.
+
 The reference is in the issue body because a GitHub issue has no field of its
 own for it. That way a search of the repository's issues finds an issue already
 opened from the same draft.
@@ -551,7 +555,7 @@ Repository: https://github.com/acme/tool
 
 External reference: harvester-supply:@acme/tool@2026.11.20.1
 
-Harvester's supply-side assessment of @acme/tool 2026.11.20.1 found what may
+Harvester's supply-side assessment of `@acme/tool` 2026.11.20.1 found what may
 stop another team adopting it:
 
 - No licence in the registry, so another team can't tell whether they may reuse

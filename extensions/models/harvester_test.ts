@@ -1044,7 +1044,7 @@ Deno.test("assessSupply assesses only your own collectives and drafts GitHub iss
   assertEquals(by["@acme/bare"].draft, {
     title: "Lower the adoption barriers in @acme/bare",
     description: [
-      "Harvester's supply-side assessment of @acme/bare 1.0.0 found what may stop another team adopting it:",
+      "Harvester's supply-side assessment of `@acme/bare` 1.0.0 found what may stop another team adopting it:",
       "",
       ...by["@acme/bare"].barriers.map((b) => `- ${b.text}`),
       "",
