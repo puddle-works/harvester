@@ -485,7 +485,7 @@ export async function saveLedger(context: DemandCtx, ledger: Ledger) {
 export const Now = z.string().optional().describe(
   "Test hook: the time to use.",
 );
-export const text = (max: number) => z.string().trim().min(1).max(max);
+const text = (max: number) => z.string().trim().min(1).max(max);
 export const criteriaArg = z.union([
   z.array(text(100)).max(12),
   z.string().max(1200).transform((s) =>

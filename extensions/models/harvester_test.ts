@@ -1727,6 +1727,32 @@ Deno.test("checkCapture never retries a failed add on a request Capture no longe
   assertEquals([again.added, again.check.request?.id], [[], "req-9"]);
 });
 
+Deno.test("checkCapture doesn't retry a failed add on a request Capture still lists but has closed as a duplicate", async () => {
+  const failedOn9: CaptureCheck = {
+    checkedAt: "2026-12-18T10:00:00.000Z",
+    outcome: "failed",
+    request: match(0.9),
+    error: "timed out",
+  };
+  // req-9 was closed into req-12, which was itself closed later: Capture
+  // lists req-9 as a duplicate and would refuse the add on every run.
+  const { added, check } = await checkCapture(
+    [{ ...match(0.9), status: "duplicate" }, {
+      ...match(1),
+      id: "req-12",
+      number: 12,
+    }],
+    0.8,
+    { previous: failedOn9 },
+  );
+  assertEquals(added, []);
+  assertEquals([check.outcome, check.request?.id], ["failed", "req-9"]);
+  assertEquals(
+    check.error,
+    "Capture no longer lists this request, so adding to it isn't tried again; a person decides where the call belongs.",
+  );
+});
+
 Deno.test("checkCapture treats an added record with no request as never added", async () => {
   const { added, check } = await checkCapture([match(0.9)], 0.8, {
     previous: { ...addedTo9, request: null },

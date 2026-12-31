@@ -269,12 +269,26 @@ Deno.test("the supply report shows each draft as a GitHub issue, says none was o
     null,
     NOW,
   );
+  const variant = assess(
+    parseSupply(info({
+      name: "@pw/variant",
+      license: null,
+      repository: "http://www.GitHub.com/pw/x.git",
+    })),
+    null,
+    NOW,
+  );
   const fine = assess(
     parseSupply(info({ name: "@pw/fine" })),
     [review("2026.11.20.1", "2026-11-20T11:00:00Z")],
     NOW,
   );
-  const md = renderSupply([bare, homeless, amp, lab, fine], [], NOW, ["pw"]);
+  const md = renderSupply(
+    [bare, homeless, amp, lab, variant, fine],
+    [],
+    NOW,
+    ["pw"],
+  );
   const drafts = md.slice(md.indexOf("## GitHub issue drafts"));
   assert(drafts.startsWith("## GitHub issue drafts"), md);
   assert(drafts.includes("Harvester opened none"), drafts);
@@ -306,6 +320,7 @@ Deno.test("the supply report shows each draft as a GitHub issue, says none was o
       "### Lower the adoption barriers in @pw/homeless",
       "### Lower the adoption barriers in @pw/lab",
       "### Lower the adoption barriers in @pw/tool",
+      "### Lower the adoption barriers in @pw/variant",
     ],
   );
   assert(drafts.includes("Repository: https://github.com/pw/tool"), drafts);
@@ -522,6 +537,10 @@ Deno.test("onGitHub knows a GitHub repository in any form the registry gives", (
       "git+https://github.com/pw/tool.git",
       "git@github.com:pw/tool.git",
       "github.com/pw/tool",
+      "ssh://git@github.com/pw/tool.git",
+      "https://x-access-token@github.com/pw/tool",
+      "https://github.com",
+      "http://www.GitHub.com/pw/x.git",
     ]
   ) assert(onGitHub(url), url);
   for (
@@ -530,6 +549,9 @@ Deno.test("onGitHub knows a GitHub repository in any form the registry gives", (
       "https://gitlab.com/pw/tool",
       "https://github.com.evil.example/pw/tool",
       "https://notgithub.com/pw/tool",
+      "https://github.com:443@evil.example/x",
+      "git@gitlab.com:pw/tool.git",
+      "not a url at all",
     ]
   ) assert(!onGitHub(url), url);
 });

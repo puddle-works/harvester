@@ -97,7 +97,6 @@ import {
   OPEN_REQUEST,
   saveLedger,
   swampDiscovery,
-  text,
 } from "./_lib/demand_model.ts";
 import {
   addNeed,
@@ -256,11 +255,16 @@ export interface RegistryPort {
   list(collective: string): Promise<string[]>;
 }
 
+/** The longest a registry read through the swamp CLI may take. */
+const REGISTRY_TIMEOUT_MS = 30_000;
+
 async function swampJson(args: string[]): Promise<Record<string, unknown>> {
   const out = await new Deno.Command("swamp", {
     args: [...args, "--json"],
+    stdin: "null",
     stdout: "piped",
     stderr: "piped",
+    signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS),
   }).output();
   if (!out.success) {
     throw new Error(
@@ -882,14 +886,18 @@ export const model = {
       description:
         "Record a need a person or agent has. Criteria are short phrases, each met when all its words appear in a capability (write a|b for alternatives); without them, each content word of the statement is one. A need that repeats an open one (same source ref, or criteria overlapping 60%) adds its source there instead.",
       arguments: z.object({
-        statement: text(500).describe("What is needed, in the asker's words."),
+        statement: z.string().trim().min(1).max(500).describe(
+          "What is needed, in the asker's words.",
+        ),
         criteria: criteriaArg.describe(
           'What a capability must do, as a list or comma-separated text, such as "git history, secret|credential".',
         ),
         importance: z.coerce.number().int().min(1).max(5).default(3).describe(
           "1 nice to have to 5 blocking.",
         ),
-        by: text(200).describe("Who asked: a person, team or agent."),
+        by: z.string().trim().min(1).max(200).describe(
+          "Who asked: a person, team or agent.",
+        ),
         kind: z.enum(["human", "agent"]).default("human").describe(
           "Whether a person or an agent asked.",
         ),
@@ -1055,7 +1063,9 @@ export const model = {
       description:
         "Record Dredge's candidates as needs. Reads one puddleworks.dev/dredge-candidates/v1 document (the file candidate-inbox sends), checks its count and checksum, and gives each candidate a dredge source counted by its thread count. A document that doesn't check out records nothing.",
       arguments: z.object({
-        path: text(1000).describe("The dredge-candidates/v1 JSON file."),
+        path: z.string().trim().min(1).max(1000).describe(
+          "The dredge-candidates/v1 JSON file.",
+        ),
         minSwampability: z.coerce.number().min(0).max(10).default(6).describe(
           "Skip candidates Dredge scored lower than this for swampability.",
         ),
@@ -1108,14 +1118,16 @@ export const model = {
         kind: z.enum(["software", "product"]).describe(
           "software: open source or other installable software; product: a commercial service.",
         ),
-        description: text(2000).describe("What it does."),
+        description: z.string().trim().min(1).max(2000).describe(
+          "What it does.",
+        ),
         version: z.string().max(100).optional(),
         homepage: z.url().optional().describe(
           "Its documentation or product page.",
         ),
         license: z.string().max(100).optional(),
         labels: z.union([
-          z.array(text(50)).max(20),
+          z.array(z.string().trim().min(1).max(50)).max(20),
           z.string().max(1000).transform((s) =>
             s.split(",").map((l) => l.trim()).filter(Boolean)
           ),
@@ -1377,9 +1389,11 @@ export const model = {
       description:
         "Record that a person checked a capability works here, and how. Only this makes a capability verified; installing or configuring it doesn't.",
       arguments: z.object({
-        capability: text(200),
-        by: text(200).describe("Who checked it."),
-        note: text(2000).describe("How: what was run and what it showed."),
+        capability: z.string().trim().min(1).max(200),
+        by: z.string().trim().min(1).max(200).describe("Who checked it."),
+        note: z.string().trim().min(1).max(2000).describe(
+          "How: what was run and what it showed.",
+        ),
         _now: Now,
       }),
       execute: async (
@@ -1397,13 +1411,13 @@ export const model = {
       description:
         "Record a person's decision on a need: satisfied (naming the capability), deferred, declined, or open again. Decided needs keep their history and are no longer reassessed until reopened.",
       arguments: z.object({
-        need: text(100),
+        need: z.string().trim().min(1).max(100),
         outcome: NeedStatusSchema,
         capability: z.string().max(200).optional().describe(
           "For satisfied: the capability that meets it.",
         ),
-        by: text(200),
-        note: text(2000).describe("Why."),
+        by: z.string().trim().min(1).max(200),
+        note: z.string().trim().min(1).max(2000).describe("Why."),
         _now: Now,
       }),
       execute: async (
@@ -1563,8 +1577,12 @@ export const model = {
               ? { ...previous!, error }
               : { checkedAt, outcome: "failed", request: null, error };
           }
-          if (kept && !matches.some((m) => m.id === kept.id)) {
-            // Closed as a duplicate, or no longer among the closest. Capture
+          if (
+            kept &&
+            !matches.some((m) => m.id === kept.id && m.status !== "duplicate")
+          ) {
+            // Closed as a duplicate (gone from the list, or still listed with
+            // status duplicate), or no longer among the closest. Capture
             // refuses to add to a duplicate, so it isn't tried again, and the
             // call goes nowhere else, as it may already be counted there.
             context.logger.warn(

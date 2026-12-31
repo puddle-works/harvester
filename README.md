@@ -713,9 +713,9 @@ It runs Capture's `find_similar` with the call's need, then:
 - **If adding fails**, the call remembers the request it tried, and the next run
   tries that same request again, never another. Capture may have saved it
   despite the failure; trying again then changes nothing. If Capture no longer
-  lists that request, for example because it was closed as a duplicate (Capture
-  won't add to one), it isn't tried again, and the report says a person decides
-  where the call belongs.
+  lists that request, or lists it with status `duplicate` (Capture won't add to
+  a duplicate), it isn't tried again, and the report says a person decides where
+  the call belongs.
 - **If someone closes that request as a duplicate** in Capture, the call stays
   with it, and the report keeps showing it as it was last seen, noting that
   Capture no longer lists it. Capture counts the call's platform on the request

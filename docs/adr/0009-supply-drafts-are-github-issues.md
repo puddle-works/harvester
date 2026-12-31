@@ -2,9 +2,8 @@
 
 ## Status
 
-Proposed, 18 December 2026, on branch `puck/harvester-supply-github-issues`, to
-ship in 2026.12.18.5. Mark approved the change ("1a", 18 December 2026, relayed
-by the portfolio manager); merging and releasing it need his separate approval.
+Accepted, 18 December 2026, and shipped in 2026.12.18.5. Mark approved the
+change ("1a", 18 December 2026, relayed by the portfolio manager).
 Supersedes [ADR 0006](0006-supply-drafts-are-beads-tasks.md). The rest of
 [ADR 0002](0002-supply-side-assessment.md) stands.
 

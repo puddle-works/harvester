@@ -106,14 +106,30 @@ export function ampRepository(url: string): string | null {
 }
 
 /**
- * Whether a repository URL is on GitHub, by host, in any form the registry
- * may give: http or https, www, any case, git+ or git@, or a path below the
- * repository. Decides only the BACKLOG.md note; API paths use githubRepository.
+ * Whether a repository URL is on GitHub, by its parsed host, in any form the
+ * registry may give: any scheme, www, any case, git+, a user, git@host:path,
+ * no scheme at all, or a path below the repository. A host that only starts
+ * with github.com, or github.com before an `@`, is not GitHub. Decides only
+ * the BACKLOG.md note; API paths use githubRepository.
  */
 export function onGitHub(url: string): boolean {
-  return /^(?:git\+)?(?:https?:\/\/|git@)?(?:www\.)?github\.com[/:]/i.test(
-    url.trim(),
-  );
+  const u = url.trim();
+  const isGitHub = (host: string) => /^(?:www\.)?github\.com$/i.test(host);
+  // git@github.com:owner/repo, which is not a URL.
+  const scp = /^[^@/\s]+@([^:/\s]+):/.exec(u);
+  if (scp) return isGitHub(scp[1]);
+  const withScheme = u.replace(/^git\+/i, "");
+  try {
+    return isGitHub(
+      new URL(
+        /^[a-z][a-z0-9+.-]*:\/\//i.test(withScheme)
+          ? withScheme
+          : `https://${withScheme}`,
+      ).hostname,
+    );
+  } catch {
+    return false;
+  }
 }
 
 const GITHUB_REPO =
