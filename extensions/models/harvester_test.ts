@@ -29,6 +29,14 @@ import {
   type RegistryFacts,
 } from "./_lib/harvest.ts";
 import { renderReport } from "./_lib/report.ts";
+import {
+  type DiscoveryPort,
+  type Exec,
+  type SearchHit,
+  swampCaptureList,
+  swampDiscovery,
+} from "./_lib/demand_model.ts";
+import type { Ledger, Reconciliation } from "./_lib/reconcile.ts";
 import type { ScoreSource } from "./_lib/score_source.ts";
 
 const facts: RegistryFacts = {
@@ -1956,4 +1964,443 @@ Deno.test("reviewScore refuses a name that isn't one, and a checkoutsDir that is
     model.globalArguments.parse({ checkoutsDir: "~" }).checkoutsDir,
     "~",
   );
+});
+
+// ---------------------------------------------------------------------------
+// Needs and what meets them. The first test is the definition-of-done
+// scenario: a need is captured, nothing in the registry meets it, it stays
+// tracked, a new extension is published, discover sees it and reconcile
+// recommends reusing it. The last two check the swamp CLI ports against the
+// argv and output they handle.
+
+const DAY1 = "2027-01-04T09:00:00.000Z";
+const DAY1_LATER = "2027-01-04T15:00:00.000Z";
+const DAY8 = "2027-01-11T09:00:00.000Z";
+const DAY15 = "2027-01-18T09:00:00.000Z";
+
+/** A registry whose listings the test changes between runs. */
+class FakeRegistry implements DiscoveryPort {
+  /** What is published. */
+  hits: SearchHit[] = [];
+  /** What a search lists; default every published hit. */
+  listed: string[] | null = null;
+  deprecated = new Map<string, string>();
+  searches: string[] = [];
+  infos: string[] = [];
+  installed: Record<string, string> = {};
+  search(query: string) {
+    this.searches.push(query);
+    return Promise.resolve(
+      this.hits.filter((h) => this.listed?.includes(h.name) ?? true),
+    );
+  }
+  info(name: string) {
+    this.infos.push(name);
+    const hit = this.hits.find((h) => h.name === name);
+    if (!hit) return Promise.resolve(null);
+    return Promise.resolve({
+      ...hit,
+      license: "MIT",
+      score: 90,
+      dependencies: [],
+      deprecated: this.deprecated.get(name) ?? null,
+      yanked: null,
+    });
+  }
+  local() {
+    return Promise.resolve({ installed: this.installed, configured: [] });
+  }
+}
+
+/** Runs the model's methods one after another on the same stored data. */
+function harvester() {
+  let stored: Record<string, Record<string, unknown>> = {};
+  let files: Record<string, string> = {};
+  return {
+    async run(
+      method: keyof typeof model.methods,
+      args: Record<string, unknown>,
+    ) {
+      const { context, getWrittenResources, getWrittenFiles } =
+        createModelTestContext({ storedResources: stored });
+      const m = model.methods[method] as unknown as {
+        arguments: { parse: (a: unknown) => unknown };
+        execute: (a: unknown, c: unknown) => Promise<unknown>;
+      };
+      const { _discovery, _capture, ...rest } = args;
+      const parsed = m.arguments.parse(rest) as Record<string, unknown>;
+      await m.execute({ ...parsed, _discovery, _capture }, context);
+      stored = { ...stored };
+      for (const r of getWrittenResources()) stored[r.name] = r.data;
+      files = { ...files };
+      for (const f of getWrittenFiles()) {
+        files[f.name] = new TextDecoder().decode(f.content);
+      }
+    },
+    ledger: () => stored.ledger as unknown as Ledger,
+    reconciliation: () => stored.current as unknown as Reconciliation,
+    file: (name: string) => files[name],
+  };
+}
+
+const viewer: SearchHit = {
+  name: "@acme/tls-inspect",
+  version: "2026.11.01.1",
+  description: "Shows the TLS certificate chain a server presents.",
+  labels: ["tls"],
+  repository: "https://github.com/acme/tls-inspect",
+  updatedAt: "2026-11-01T00:00:00.000Z",
+};
+const rotator: SearchHit = {
+  name: "@acme/cert-rotator",
+  version: "2027.01.08.1",
+  description:
+    "Renews TLS certificates before they expire and rotates them on each server.",
+  labels: ["tls", "certificates"],
+  repository: "https://github.com/acme/cert-rotator",
+  updatedAt: "2027-01-08T00:00:00.000Z",
+};
+
+Deno.test("definition of done: an unmet need is tracked until a new extension meets it, then reuse is recommended with evidence", async () => {
+  const registry = new FakeRegistry();
+  registry.hits = [viewer];
+  const h = harvester();
+
+  // 1. A previously unsatisfied need is captured.
+  await h.run("need", {
+    statement: "Renew our TLS certificates before they expire",
+    criteria: "tls certificate|cert, renew|rotate, expire|expiry",
+    by: "Payments team",
+    ref: "https://example.com/issues/7",
+    _now: DAY1,
+  });
+  const id = "renew-our-tls-certificates-before-they-expire";
+  assertEquals(h.ledger().needs[id].criteria, [
+    "tls certificate|cert",
+    "renew|rotate",
+    "expire|expiry",
+  ]);
+
+  // 2. Harvester discovers and assesses existing capabilities.
+  await h.run("discover", { _discovery: registry, _now: DAY1 });
+  assertEquals(registry.searches, ["tls certificate renew expire"]);
+  assertEquals(Object.keys(h.ledger().capabilities), ["@acme/tls-inspect"]);
+  await h.run("reconcile", { _now: DAY1 });
+
+  // 3. No sufficient match is found: the viewer covers one criterion of three.
+  let need = h.ledger().needs[id];
+  assertEquals(need.assessment!.recommendation.action, "build");
+  assertEquals(need.assessment!.coverage, 0.33);
+  assertEquals(need.assessment!.candidates[0].missing, [
+    "renew|rotate",
+    "expire|expiry",
+  ]);
+  assertEquals(need.assessment!.draft!.idempotencyKey, `harvester-need:${id}`);
+  assertEquals(h.reconciliation().opportunities.map((o) => o.need), [id]);
+
+  // 4. The unmet need stays tracked, and an early rerun repeats no search.
+  await h.run("discover", { _discovery: registry, _now: DAY1_LATER });
+  assertEquals(registry.searches.length, 1);
+  assertEquals(h.ledger().needs[id].status, "open");
+
+  // 5. A new capability is published.
+  registry.hits = [viewer, rotator];
+
+  // 6. Harvester discovers the change.
+  await h.run("discover", { _discovery: registry, _now: DAY8 });
+  assertEquals(registry.searches.length, 2);
+  // Only the new hit's full entry is read; the unchanged viewer's isn't.
+  assertEquals(registry.infos, ["@acme/tls-inspect", "@acme/cert-rotator"]);
+  const newEvent = h.ledger().events.find((e) =>
+    e.capability === "@acme/cert-rotator"
+  );
+  assertEquals(newEvent?.change, "new");
+
+  // 7. The original requirement is reassessed.
+  await h.run("reconcile", { _now: DAY8 });
+  const r = h.reconciliation();
+  assertEquals(r.format, "puddleworks.dev/harvester-reconciliation/v1");
+  assertEquals(r.newlySatisfiable, [id]);
+  assertEquals(r.notifications[0].notify, [{
+    by: "Payments team",
+    kind: "human",
+    ref: "https://example.com/issues/7",
+  }]);
+
+  // 8. An evidence-based recommendation to reuse.
+  need = h.ledger().needs[id];
+  const rec = need.assessment!.recommendation;
+  assertEquals([rec.action, rec.capabilities], ["reuse", [
+    "@acme/cert-rotator",
+  ]]);
+  const best = need.assessment!.candidates[0];
+  assertEquals(best.covered.map((e) => [e.criterion, e.matched]), [
+    ["tls certificate|cert", [
+      { term: "tls", field: "label" },
+      { term: "certificate", field: "label" },
+    ]],
+    ["renew|rotate", [{ term: "renew", field: "description" }]],
+    ["expire|expiry", [{ term: "expire", field: "description" }]],
+  ]);
+  assertEquals(
+    [best.availability, best.authorisation, best.readiness],
+    ["available", "licensed", "discovered"],
+  );
+  assertEquals(need.assessment!.draft, null);
+  assertEquals(need.history.map((x) => [x.action, x.change]), [
+    ["build", "first"],
+    ["reuse", "newly-satisfiable"],
+  ]);
+  const report = h.file("demand-md");
+  assert(report.includes("## Newly satisfiable"));
+  assert(report.includes("Reuse @acme/cert-rotator. Tell Payments team."));
+  assert(
+    report.includes("@acme/cert-rotator: new. First seen at 2027.01.08.1."),
+  );
+});
+
+Deno.test("a reused extension that is later deprecated is a regression, and readiness follows this repository", async () => {
+  const registry = new FakeRegistry();
+  registry.hits = [rotator];
+  const h = harvester();
+  await h.run("need", {
+    statement: "Renew TLS certificates",
+    criteria: ["tls certificate", "renew"],
+    by: "Ada",
+    _now: DAY1,
+  });
+  await h.run("discover", { _discovery: registry, _now: DAY1 });
+  await h.run("reconcile", { _now: DAY1 });
+  assertEquals(
+    h.ledger().needs["renew-tls-certificates"].assessment!.recommendation
+      .action,
+    "reuse",
+  );
+
+  registry.installed = { "@acme/cert-rotator": "2027.01.08.1" };
+  registry.deprecated.set("@acme/cert-rotator", "Use @acme/certs instead.");
+  // The search no longer lists it, but the need relies on it: it is rechecked.
+  registry.listed = [];
+  await h.run("discover", { _discovery: registry, _now: DAY8 });
+  assertEquals(registry.infos, ["@acme/cert-rotator", "@acme/cert-rotator"]);
+  const changes = h.ledger().events.map((e) => e.change);
+  assertEquals(changes, ["new", "deprecated", "installed"]);
+  await h.run("reconcile", { _now: DAY8 });
+  assertEquals(h.reconciliation().regressed, ["renew-tls-certificates"]);
+  const c =
+    h.ledger().needs["renew-tls-certificates"].assessment!.candidates[0];
+  assertEquals([c.availability, c.readiness], ["deprecated", "installed"]);
+
+  await h.run("verify", {
+    capability: "@acme/cert-rotator",
+    by: "Ada",
+    note: "Renewed the staging certificate",
+    _now: DAY15,
+  });
+  assertEquals(
+    h.ledger().capabilities["@acme/cert-rotator"].verified?.by,
+    "Ada",
+  );
+});
+
+Deno.test("an offered product is matched like an extension, and a person's decision stops reassessment", async () => {
+  const h = harvester();
+  const registry = new FakeRegistry();
+  await h.run("need", {
+    statement: "Page the on-call engineer by phone",
+    criteria: ["page|alert", "on-call", "phone"],
+    by: "Ops",
+    _now: DAY1,
+  });
+  await h.run("discover", { _discovery: registry, _now: DAY1 });
+  await h.run("offer", {
+    name: "product:pagerduty",
+    kind: "product",
+    description: "Alerts the on-call engineer by phone, SMS and push.",
+    homepage: "https://www.pagerduty.com/",
+    _now: DAY1,
+  });
+  await h.run("reconcile", { _now: DAY1 });
+  const id = "page-the-on-call-engineer-by-phone";
+  const a = h.ledger().needs[id].assessment!;
+  assertEquals([a.recommendation.action, a.recommendation.capabilities], [
+    "reuse",
+    ["product:pagerduty"],
+  ]);
+  assert(a.recommendation.reason.includes("no licence"));
+  await assertRejects(
+    () =>
+      h.run("offer", { name: "@acme/x", kind: "software", description: "x" }),
+    Error,
+    "registry",
+  );
+  await h.run("resolve", {
+    need: id,
+    outcome: "satisfied",
+    capability: "product:pagerduty",
+    by: "Ops lead",
+    note: "We already pay for it",
+    _now: DAY8,
+  });
+  await h.run("reconcile", { _now: DAY8 });
+  assertEquals(h.reconciliation().needs[0].status, "satisfied");
+  assert(
+    h.file("demand-md").includes(
+      "satisfied by product:pagerduty, Ops lead: We already pay for it",
+    ),
+  );
+});
+
+Deno.test("Capture's open requests become needs once; a request closed later is marked on its need", async () => {
+  const h = harvester();
+  const list = (statuses: string[]) => ({
+    list: () =>
+      Promise.resolve({
+        format: "puddleworks.dev/capture-request-list/v1",
+        items: [
+          {
+            id: "a",
+            number: 12,
+            title: "Weekly stock counts",
+            status: statuses[0],
+          },
+          {
+            id: "b",
+            number: 13,
+            title: "Order reminders",
+            status: statuses[1],
+          },
+          { id: "c", number: 14, title: "Old idea", status: "withdrawn" },
+        ],
+        truncated: false,
+      }),
+  });
+  await h.run("importCapture", {
+    _capture: list(["building", "draft"]),
+    _now: DAY1,
+  });
+  await h.run("importCapture", {
+    _capture: list(["building", "draft"]),
+    _now: DAY1,
+  });
+  const needs = Object.values(h.ledger().needs);
+  assertEquals(needs.map((n) => n.sources.map((s) => s.ref)), [
+    ["capture:#12"],
+    ["capture:#13"],
+  ]);
+  await h.run("importCapture", {
+    _capture: list(["released", "draft"]),
+    _now: DAY8,
+  });
+  assertEquals(
+    h.ledger().needs["weekly-stock-counts"].sources[0].status,
+    "released",
+  );
+});
+
+Deno.test("Dredge candidates become needs weighted by their thread count", async () => {
+  const h = harvester();
+  await h.run("importDredge", {
+    path: new URL(
+      "./_lib/testdata/dredge-candidates-v1.example.json",
+      import.meta.url,
+    ).pathname,
+    _now: DAY1,
+  });
+  const need = h.ledger().needs["deploy-an-app-to-a-box"];
+  assertEquals([need.sources[0].ref, need.sources[0].count, need.importance], [
+    "dredge:deploy-box",
+    2,
+    4,
+  ]);
+});
+
+const ok = (body: unknown): ReturnType<Exec> =>
+  Promise.resolve({
+    success: true,
+    stdout: new TextEncoder().encode(JSON.stringify(body)),
+    stderr: new Uint8Array(),
+  });
+
+Deno.test("the swamp discovery port searches with one argument per word group and reads not-found as removed", async () => {
+  const calls: string[][] = [];
+  const port = swampDiscovery({
+    cwd: "/repo",
+    run: (args) => {
+      calls.push(args);
+      if (args[1] === "search") {
+        return ok({
+          extensions: [{ name: "@a/x", latestVersion: "1", description: "X" }, {
+            name: "bad name",
+          }],
+        });
+      }
+      if (args[2] === "@a/gone") {
+        return Promise.resolve({
+          success: false,
+          stdout: new TextEncoder().encode(
+            '{"error":"Extension @a/gone not found in the registry."}',
+          ),
+          stderr: new Uint8Array(),
+        });
+      }
+      return ok({
+        latestVersion: "1",
+        license: "MIT",
+        deprecatedAt: "2027-01-01",
+        deprecationReason: "old",
+        yankedAt: null,
+      });
+    },
+  });
+  const hits = await port.search("tls certificate");
+  assertEquals(calls[0], [
+    "extension",
+    "search",
+    "tls certificate",
+    "--per-page",
+    "20",
+    "--json",
+  ]);
+  assertEquals(hits.map((h) => h.name), ["@a/x"]);
+  assertEquals(await port.info("@a/gone"), null);
+  const info = await port.info("@a/x");
+  assertEquals([info?.license, info?.deprecated, info?.yanked], [
+    "MIT",
+    "old",
+    null,
+  ]);
+  await assertRejects(() => port.search("x; rm -rf /"), Error, "not a search");
+});
+
+Deno.test("the Capture list port runs list_requests with JSON inputs and reads its requestList", async () => {
+  let argv: string[] = [];
+  const port = swampCaptureList("capture", "olive@example.com", {
+    run: (args) => {
+      argv = args;
+      return ok({
+        dataArtifacts: [{
+          tags: { specName: "requestList" },
+          attributes: {
+            format: "puddleworks.dev/capture-request-list/v1",
+            items: [],
+          },
+        }],
+      });
+    },
+  });
+  const out = await port.list("available") as { items: unknown[] };
+  assertEquals(argv.slice(0, 5), [
+    "behavior",
+    "run",
+    "capture",
+    "list_requests",
+    "--input",
+  ]);
+  assertEquals(JSON.parse(argv[5]), {
+    scope: "available",
+    max: 1000,
+    as: "olive@example.com",
+  });
+  assertEquals(out.items, []);
 });

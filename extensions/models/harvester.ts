@@ -1,6 +1,13 @@
 /**
- * @puddleworks/harvester — moves swamp extensions through the stages of
- * Matthew Skelton's harvesting diagram (Team Topologies, Conflux 2024).
+ * @puddleworks/harvester — reconciles what people and agents need with what
+ * already exists, and moves swamp extensions through the stages of Matthew
+ * Skelton's harvesting diagram (Team Topologies, Conflux 2024).
+ *
+ * `need`, `importCapture` and `importDredge` record needs; `discover` and
+ * `offer` fill a catalogue of capabilities; `reconcile` matches the two
+ * without a model and recommends reuse, compose, adapt, build or defer, with
+ * the evidence (see `_lib/demand_model.ts` and ADR 0012). It drafts Capture
+ * work requests and logs none.
  *
  * It records and reports; a person decides. It never deprecates, transfers or
  * contacts anyone. `track` takes any extension the registry has, in any
@@ -76,6 +83,38 @@ import {
   reviewScore,
 } from "./_lib/score.ts";
 import { Deadline, type ScoreSource, swampScore } from "./_lib/score_source.ts";
+import {
+  captureList,
+  type CaptureListPort,
+  criteriaArg,
+  type DemandCtx,
+  demandFiles,
+  demandResources,
+  type DiscoveryPort,
+  loadLedger,
+  NeedStatusSchema,
+  Now,
+  OPEN_REQUEST,
+  saveLedger,
+  swampDiscovery,
+  text,
+} from "./_lib/demand_model.ts";
+import {
+  addNeed,
+  type CapabilityKind,
+  markRemoved,
+  needsCheck,
+  observe,
+  observeLocal,
+  queryOf,
+  type Reading,
+  reconcile,
+  resolveNeed,
+  type SupplyEvent,
+  verifyCapability,
+} from "./_lib/reconcile.ts";
+import { renderDemand } from "./_lib/demand_report.ts";
+import { parseCaptureList, parseDredge } from "./_lib/demand_sources.ts";
 import {
   type CollectiveInventory,
   renderReport,
@@ -688,7 +727,7 @@ const ScoreSchema = z.object({
 /** The model type. */
 export const model = {
   type: "@puddleworks/harvester",
-  version: "2026.12.28.1",
+  version: "2026.12.31.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -784,6 +823,12 @@ export const model = {
         "Adds a read-only Capture check and reports partial supply coverage, retrying unchecked extensions first. Existing calls and assessments are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.31.1",
+      description:
+        "Adds demand and supply reconciliation: need, importCapture, importDredge, offer, discover, reconcile, verify and resolve, the ledger and reconciliation resources and the demandReport file. Existing tracked extensions, calls and assessments are unchanged.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   resources: {
     candidates: {
@@ -807,6 +852,7 @@ export const model = {
       lifetime: "infinite" as const,
       garbageCollection: 52,
     },
+    ...demandResources,
   },
   files: {
     report: {
@@ -829,8 +875,518 @@ export const model = {
       lifetime: "infinite" as const,
       garbageCollection: 52,
     },
+    ...demandFiles,
   },
   methods: {
+    need: {
+      description:
+        "Record a need a person or agent has. Criteria are short phrases, each met when all its words appear in a capability (write a|b for alternatives); without them, each content word of the statement is one. A need that repeats an open one (same source ref, or criteria overlapping 60%) adds its source there instead.",
+      arguments: z.object({
+        statement: text(500).describe("What is needed, in the asker's words."),
+        criteria: criteriaArg.describe(
+          'What a capability must do, as a list or comma-separated text, such as "git history, secret|credential".',
+        ),
+        importance: z.coerce.number().int().min(1).max(5).default(3).describe(
+          "1 nice to have to 5 blocking.",
+        ),
+        by: text(200).describe("Who asked: a person, team or agent."),
+        kind: z.enum(["human", "agent"]).default("human").describe(
+          "Whether a person or an agent asked.",
+        ),
+        ref: z.string().max(200).default("").describe(
+          "The asker's own reference, such as a thread or issue URL.",
+        ),
+        id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/).optional().describe(
+          "An id to use; default: from the statement.",
+        ),
+        _now: Now,
+      }),
+      execute: async (
+        args: {
+          statement: string;
+          criteria?: string[];
+          importance: number;
+          by: string;
+          kind: "human" | "agent";
+          ref: string;
+          id?: string;
+          _now?: string;
+        },
+        context: DemandCtx,
+      ) => {
+        const now = args._now ?? new Date().toISOString();
+        const ledger = await loadLedger(context);
+        const { need, merged } = addNeed(ledger, {
+          id: args.id,
+          statement: args.statement,
+          criteria: args.criteria,
+          importance: args.importance,
+          source: { kind: args.kind, ref: args.ref, by: args.by, at: now },
+        }, now);
+        context.logger.info(
+          merged
+            ? "Added {by} to need {id}: it repeats it ({count} sources)"
+            : "Recorded need {id} with criteria {criteria}",
+          {
+            by: args.by,
+            id: need.id,
+            count: need.sources.length,
+            criteria: need.criteria.join(", "),
+          },
+        );
+        return { dataHandles: [await saveLedger(context, ledger)] };
+      },
+    },
+
+    importCapture: {
+      description:
+        "Read Capture's requests (list_requests, capture-request-list/v1) and record each one that still wants something built as a need with a capture source. A rerun adds nothing twice; a closed request's status is updated on its need, which a person then resolves.",
+      arguments: z.object({
+        capture: z.string().default("capture").describe(
+          "The name of the Capture behavior in this repository.",
+        ),
+        as: z.union([z.literal(""), z.email()]).default("").describe(
+          "Who reads in Capture. Blank: Capture's defaultAs.",
+        ),
+        scope: z.enum(["mine", "available", "shared"]).default("mine").describe(
+          "Which requests: Capture's list_requests scope.",
+        ),
+        _capture: z.any().optional().describe("Test hook: a Capture stub."),
+        _now: Now,
+      }),
+      execute: async (
+        args: {
+          capture: string;
+          as: string;
+          scope: string;
+          _capture?: CaptureListPort;
+          _now?: string;
+        },
+        context: DemandCtx,
+      ) => {
+        const now = args._now ?? new Date().toISOString();
+        const list = parseCaptureList(
+          await captureList(args, context).list(args.scope),
+        );
+        const ledger = await loadLedger(context);
+        let added = 0, merged = 0, closed = 0;
+        for (const item of list.items) {
+          const ref = `capture:${item.number ? `#${item.number}` : item.id}`;
+          const existing = Object.values(ledger.needs).flatMap((n) => n.sources)
+            .find((s) => s.kind === "capture" && s.ref === ref);
+          if (existing) {
+            if (existing.status !== item.status) {
+              existing.status = item.status;
+              if (!OPEN_REQUEST.has(item.status)) closed++;
+            }
+            continue;
+          }
+          if (!OPEN_REQUEST.has(item.status)) continue;
+          const r = addNeed(ledger, {
+            statement: item.title,
+            source: {
+              kind: "capture",
+              ref,
+              by: `Capture ${ref.slice(8)}`,
+              at: now,
+              status: item.status,
+            },
+          }, now);
+          if (r.merged) merged++;
+          else added++;
+        }
+        context.logger.info(
+          "Capture: {added} new needs, {merged} repeats of existing needs, {closed} requests closed since{more}",
+          {
+            added,
+            merged,
+            closed,
+            more: list.truncated ? " (more than 1000: not all read)" : "",
+          },
+        );
+        return { dataHandles: [await saveLedger(context, ledger)] };
+      },
+    },
+
+    importDredge: {
+      description:
+        "Record Dredge's candidates as needs. Reads one puddleworks.dev/dredge-candidates/v1 document (the file candidate-inbox sends), checks its count and checksum, and gives each candidate a dredge source counted by its thread count. A document that doesn't check out records nothing.",
+      arguments: z.object({
+        path: text(1000).describe("The dredge-candidates/v1 JSON file."),
+        minSwampability: z.coerce.number().min(0).max(10).default(6).describe(
+          "Skip candidates Dredge scored lower than this for swampability.",
+        ),
+        _now: Now,
+      }),
+      execute: async (
+        args: { path: string; minSwampability: number; _now?: string },
+        context: DemandCtx,
+      ) => {
+        const now = args._now ?? new Date().toISOString();
+        const doc = await parseDredge(await Deno.readTextFile(args.path));
+        const ledger = await loadLedger(context);
+        let added = 0, merged = 0, skipped = 0;
+        for (const c of doc.candidates) {
+          if (c.scores.swampability < args.minSwampability) {
+            skipped++;
+            continue;
+          }
+          const r = addNeed(ledger, {
+            statement: c.title,
+            criteria: undefined,
+            importance: c.scores.swampability >= 8 ? 4 : 3,
+            source: {
+              kind: "dredge",
+              ref: `dredge:${c.key}`,
+              by: "Dredge",
+              at: now,
+              count: Math.max(1, c.threadCount),
+              note: c.summary.slice(0, 500),
+            },
+          }, now);
+          if (r.merged) merged++;
+          else added++;
+        }
+        context.logger.info(
+          "Dredge: {added} new needs, {merged} repeats, {skipped} below swampability {min}",
+          { added, merged, skipped, min: args.minSwampability },
+        );
+        return { dataHandles: [await saveLedger(context, ledger)] };
+      },
+    },
+
+    offer: {
+      description:
+        "Record a capability that isn't a swamp extension, such as open-source software or a commercial product, so it is matched like any other. Recording it installs nothing. Recording it again updates it and notes what changed.",
+      arguments: z.object({
+        name: z.string().regex(/^[@a-z0-9][a-z0-9._:/@-]{0,99}$/i).describe(
+          "Its id, such as oss:trufflehog or product:snyk.",
+        ),
+        kind: z.enum(["software", "product"]).describe(
+          "software: open source or other installable software; product: a commercial service.",
+        ),
+        description: text(2000).describe("What it does."),
+        version: z.string().max(100).optional(),
+        homepage: z.url().optional().describe(
+          "Its documentation or product page.",
+        ),
+        license: z.string().max(100).optional(),
+        labels: z.union([
+          z.array(text(50)).max(20),
+          z.string().max(1000).transform((s) =>
+            s.split(",").map((l) => l.trim()).filter(Boolean)
+          ),
+        ]).optional(),
+        deprecated: z.string().max(500).optional().describe(
+          "Why it should no longer be used, if so.",
+        ),
+        _now: Now,
+      }),
+      execute: async (
+        args: {
+          name: string;
+          kind: CapabilityKind;
+          description: string;
+          version?: string;
+          homepage?: string;
+          license?: string;
+          labels?: string[];
+          deprecated?: string;
+          _now?: string;
+        },
+        context: DemandCtx,
+      ) => {
+        const now = args._now ?? new Date().toISOString();
+        if (args.name.startsWith("@")) {
+          throw new Error("Extensions come from the registry: run discover.");
+        }
+        const ledger = await loadLedger(context);
+        const events = observe(ledger, args.name, args.kind, "manual", {
+          description: args.description,
+          ...(args.version !== undefined && { version: args.version }),
+          ...(args.homepage !== undefined && { homepage: args.homepage }),
+          ...(args.license !== undefined && { license: args.license }),
+          ...(args.labels !== undefined && { labels: args.labels }),
+          deprecated: args.deprecated ?? null,
+        }, now);
+        context.logger.info("Offered {name}: {changes}", {
+          name: args.name,
+          changes: events.map((e) => e.change).join(", ") || "no change",
+        });
+        return { dataHandles: [await saveLedger(context, ledger)] };
+      },
+    },
+
+    discover: {
+      description:
+        "Search the registry for every open need (or one), store what is found in the catalogue and note what is new, changed, deprecated, yanked or removed. A query searched within searchTtlHours isn't searched again unless force; info is read only for hits whose version or update time changed, and for capabilities an open need relies on. Then reads what this repository has pulled and configured.",
+      arguments: z.object({
+        need: z.string().optional().describe(
+          "Only this need. Default: every open need.",
+        ),
+        force: z.union([
+          z.boolean(),
+          z.enum(["true", "false"]).transform((v) => v === "true"),
+        ]).default(false).describe("Search even if searched recently."),
+        searchTtlHours: z.coerce.number().min(0).max(24 * 30).default(24),
+        _discovery: z.any().optional().describe("Test hook: a registry stub."),
+        _now: Now,
+      }),
+      execute: async (
+        args: {
+          need?: string;
+          force: boolean;
+          searchTtlHours: number;
+          _discovery?: DiscoveryPort;
+          _now?: string;
+        },
+        context: DemandCtx,
+      ) => {
+        const now = args._now ?? new Date().toISOString();
+        const port = args._discovery ??
+          swampDiscovery({ cwd: context.repoDir });
+        const ledger = await loadLedger(context);
+        const open = Object.values(ledger.needs).filter((n) =>
+          n.status === "open" && (!args.need || n.id === args.need)
+        );
+        if (args.need && open.length === 0) {
+          throw new Error(`No open need '${args.need}'.`);
+        }
+        const events: SupplyEvent[] = [];
+        const seen = new Set<string>();
+        let searched = 0, skipped = 0, failed = 0;
+        for (const query of new Set(open.map(queryOf))) {
+          if (
+            !args.force && !needsCheck(ledger, query, now, args.searchTtlHours)
+          ) {
+            skipped++;
+            continue;
+          }
+          try {
+            const hits = await port.search(query);
+            searched++;
+            for (const hit of hits) {
+              seen.add(hit.name);
+              const old = ledger.capabilities[hit.name];
+              const fresh = !old || old.version !== hit.version ||
+                old.updatedAt !== hit.updatedAt;
+              const { name: _, ...reading } = hit;
+              let full: Reading = reading;
+              if (fresh) {
+                try {
+                  full = { ...reading, ...(await port.info(hit.name) ?? {}) };
+                  ledger.searches[`info:${hit.name}`] = {
+                    query: `info:${hit.name}`,
+                    at: now,
+                    ok: true,
+                    found: [hit.name],
+                    error: null,
+                  };
+                } catch (e) {
+                  context.logger.warn("Couldn't read {name}: {error}", {
+                    name: hit.name,
+                    error: e instanceof Error ? e.message : String(e),
+                  });
+                }
+              }
+              events.push(
+                ...observe(
+                  ledger,
+                  hit.name,
+                  "extension",
+                  "registry",
+                  full,
+                  now,
+                ),
+              );
+            }
+            ledger.searches[query] = {
+              query,
+              at: now,
+              ok: true,
+              found: hits.map((h) => h.name),
+              error: null,
+            };
+          } catch (e) {
+            failed++;
+            const error = (e instanceof Error ? e.message : String(e)).slice(
+              0,
+              500,
+            );
+            context.logger.warn("Search for {query} failed: {error}", {
+              query,
+              error,
+            });
+            // Keep an earlier good search; record the failure only if none.
+            if (!ledger.searches[query]?.ok) {
+              ledger.searches[query] = {
+                query,
+                at: now,
+                ok: false,
+                found: [],
+                error,
+              };
+            }
+          }
+        }
+        // Recheck what open needs rely on, so a deprecation or removal is seen
+        // even when no search lists it.
+        const relied = new Set(
+          open.flatMap((n) =>
+            n.assessment?.candidates.map((c) => c.capability) ?? []
+          ),
+        );
+        for (const name of relied) {
+          const c = ledger.capabilities[name];
+          if (!c || c.origin !== "registry" || seen.has(name)) continue;
+          if (
+            !args.force &&
+            !needsCheck(ledger, `info:${name}`, now, args.searchTtlHours)
+          ) {
+            continue;
+          }
+          try {
+            const info = await port.info(name);
+            events.push(
+              ...(info
+                ? observe(ledger, name, "extension", "registry", info, now)
+                : markRemoved(ledger, name, now)),
+            );
+            ledger.searches[`info:${name}`] = {
+              query: `info:${name}`,
+              at: now,
+              ok: true,
+              found: info ? [name] : [],
+              error: null,
+            };
+          } catch (e) {
+            context.logger.warn("Couldn't recheck {name}: {error}", {
+              name,
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
+        }
+        try {
+          const local = await port.local();
+          events.push(
+            ...observeLocal(ledger, local.installed, local.configured, now),
+          );
+        } catch (e) {
+          context.logger.warn(
+            "Couldn't read what this repository has: {error}",
+            {
+              error: e instanceof Error ? e.message : String(e),
+            },
+          );
+        }
+        context.logger.info(
+          "Discovered: {searched} searches, {skipped} skipped as recent, {failed} failed; {events} supply changes",
+          { searched, skipped, failed, events: events.length },
+        );
+        return { dataHandles: [await saveLedger(context, ledger)] };
+      },
+    },
+
+    reconcile: {
+      description:
+        "Reassess every open need against the catalogue and recommend reuse, compose, adapt, build or defer, with the evidence. Compares each with its last assessment to find needs that became satisfiable or regressed, and whom to tell. Writes the reconciliation record and the demand report; drafts Capture work requests for adapt and build, and logs none.",
+      arguments: z.object({
+        minDemand: z.coerce.number().min(1).max(100).default(3).describe(
+          "Least demand (frequency × importance) that justifies building.",
+        ),
+        _now: Now,
+      }),
+      execute: async (
+        args: { minDemand: number; _now?: string },
+        context: DemandCtx,
+      ) => {
+        const now = args._now ?? new Date().toISOString();
+        const ledger = await loadLedger(context);
+        const result = reconcile(ledger, now, { minDemand: args.minDemand });
+        const markdown = renderDemand(result, ledger);
+        // The ledger last: if a write fails, the next run reassesses from the
+        // same starting point instead of reporting nothing as changed.
+        const handles = [
+          await context.writeResource(
+            "reconciliation",
+            "current",
+            result as unknown as Record<string, unknown>,
+          ),
+          await context.createFileWriter("demandReport", "demand-md").writeText(
+            markdown,
+          ),
+          await saveLedger(context, ledger),
+        ];
+        context.logger.info(
+          "Reconciled {needs} open needs: {newly} newly satisfiable, {regressed} regressed, {opportunities} to adapt or build",
+          {
+            needs: result.needs.filter((n) => n.status === "open").length,
+            newly: result.newlySatisfiable.length,
+            regressed: result.regressed.length,
+            opportunities: result.opportunities.length,
+          },
+        );
+        return { dataHandles: handles };
+      },
+    },
+
+    verify: {
+      description:
+        "Record that a person checked a capability works here, and how. Only this makes a capability verified; installing or configuring it doesn't.",
+      arguments: z.object({
+        capability: text(200),
+        by: text(200).describe("Who checked it."),
+        note: text(2000).describe("How: what was run and what it showed."),
+        _now: Now,
+      }),
+      execute: async (
+        args: { capability: string; by: string; note: string; _now?: string },
+        context: DemandCtx,
+      ) => {
+        const now = args._now ?? new Date().toISOString();
+        const ledger = await loadLedger(context);
+        verifyCapability(ledger, args.capability, args.by, args.note, now);
+        return { dataHandles: [await saveLedger(context, ledger)] };
+      },
+    },
+
+    resolve: {
+      description:
+        "Record a person's decision on a need: satisfied (naming the capability), deferred, declined, or open again. Decided needs keep their history and are no longer reassessed until reopened.",
+      arguments: z.object({
+        need: text(100),
+        outcome: NeedStatusSchema,
+        capability: z.string().max(200).optional().describe(
+          "For satisfied: the capability that meets it.",
+        ),
+        by: text(200),
+        note: text(2000).describe("Why."),
+        _now: Now,
+      }),
+      execute: async (
+        args: {
+          need: string;
+          outcome: "open" | "satisfied" | "deferred" | "declined";
+          capability?: string;
+          by: string;
+          note: string;
+          _now?: string;
+        },
+        context: DemandCtx,
+      ) => {
+        const now = args._now ?? new Date().toISOString();
+        const ledger = await loadLedger(context);
+        resolveNeed(ledger, args.need, {
+          outcome: args.outcome,
+          capability: args.capability ?? null,
+          by: args.by,
+          note: args.note,
+          at: now,
+        });
+        return { dataHandles: [await saveLedger(context, ledger)] };
+      },
+    },
+
     call: {
       description:
         "Post a call for a capability a platform needs (stage 0). No extension needs to exist yet; candidates answer it with 'answer'. Pass follows when using an adopted or retired extension led to the need.",

@@ -1,0 +1,45 @@
+{
+  "format": "puddleworks.dev/dredge-candidates/v1",
+  "sentAt": "2026-12-24T10:00:00.000Z",
+  "count": 1,
+  "sha256": "57eacca2a21e8de86540943a4199c54ff8396bfb9adb3d1322ca02d996443e04",
+  "candidates": [
+    {
+      "key": "deploy-box",
+      "title": "Deploy an app to a Box",
+      "summary": "Deploys a web app to an Amp Box and checks it answers.",
+      "suggestedKind": "behavior",
+      "suggestedType": "@your-collective/box-deploy",
+      "sideEffects": "writes",
+      "overlapsExisting": null,
+      "scores": {
+        "swampability": 8,
+        "fun": 5,
+        "enterprisiness": 6
+      },
+      "threadCount": 2,
+      "members": [
+        {
+          "threadId": "T-0a1b2c3d-0000-4000-8000-000000000001",
+          "url": "https://ampcode.com/threads/T-0a1b2c3d-0000-4000-8000-000000000001",
+          "source": "amp-thread"
+        },
+        {
+          "threadId": "cc-5f1e",
+          "url": "",
+          "source": "claude-code",
+          "session": "5f1e"
+        }
+      ],
+      "rationale": "The same three commands run by hand each time",
+      "details": [
+        {
+          "observedCommands": [
+            "amp boxes deploy shop",
+            "cd ~/shop && amp boxes logs shop"
+          ]
+        }
+      ]
+    }
+  ]
+}

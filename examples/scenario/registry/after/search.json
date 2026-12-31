@@ -1,0 +1,21 @@
+{
+  "extensions": [
+    {
+      "name": "@acme/cert-rotator",
+      "description": "Renews TLS certificates before they expire and rotates them on each server.",
+      "repository": "https://github.com/acme/cert-rotator",
+      "latestVersion": "2027.01.08.1",
+      "updatedAt": "2027-01-08T00:00:00.000Z",
+      "labels": ["tls", "certificates"]
+    },
+    {
+      "name": "@acme/tls-inspect",
+      "description": "Shows the TLS certificate chain a server presents.",
+      "repository": "https://github.com/acme/tls-inspect",
+      "latestVersion": "2026.11.01.1",
+      "updatedAt": "2026-11-01T00:00:00.000Z",
+      "labels": ["tls"]
+    }
+  ],
+  "meta": { "total": 2, "page": 1, "perPage": 20 }
+}

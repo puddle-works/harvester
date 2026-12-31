@@ -5,5 +5,12 @@ import { model as harvester } from "./extensions/models/harvester.ts";
 // and the data names it writes. The weekly workflow only calls methods, but
 // the entry records what the model writes.
 export const CONTRACTS: Contracts = {
-  harvester: { model: harvester, data: { candidates: "candidates" } },
+  harvester: {
+    model: harvester,
+    data: {
+      candidates: "candidates",
+      ledger: "ledger",
+      reconciliation: "current",
+    },
+  },
 };

@@ -1,10 +1,237 @@
 # harvester
 
-A swamp extension implementing the activities in Matthew Skelton's harvesting
-diagram (Team Topologies, Conflux 2024). It records evidence of useful work,
-buyer interest, negotiation and collaboration, with explicit decisions to defer,
-decline or adopt. A person decides every move: Harvester never deprecates,
-transfers, publishes, contacts anyone or requires teams to use an offering.
+**Harvest needs. Discover capabilities. Build only what's missing.**
+
+Harvester keeps a list of what people and AI agents need, finds what already
+exists that could meet each need, and tells you, for each one, whether to reuse
+something, combine a few things, extend something close, build something new, or
+wait. It keeps checking: when a new extension is published, or one changes or is
+withdrawn, Harvester notices, reassesses the needs it affects, and says which
+ones can now be met and who asked for them.
+
+It is a [swamp](https://swamp-club.com) extension, `@puddleworks/harvester`. It
+recommends; a person decides. It never installs software, logs requests, builds
+anything or contacts anyone.
+
+Harvester has two parts:
+
+1. **[Needs and what meets them](#needs-and-what-meets-them)**: the demand and
+   supply loop described above. This is the main use.
+2. **[Tracking a harvest between teams](#tracking-a-harvest-between-teams)**:
+   evidence for Matthew Skelton's harvesting stages, when one team's extension
+   is adopted by another, plus two checks on our own extensions (`assessSupply`
+   and `reviewScore`).
+
+## Needs and what meets them
+
+### The idea in one picture
+
+```text
+people, agents,             swamp registry,
+Capture, Dredge             products you record
+      │                           │
+      ▼                           ▼
+   needs ──────── match ──── capabilities
+      │      (word by word,       │
+      │       with evidence)      │
+      ▼                           ▼
+reuse · compose · adapt · build · defer
+      │
+      ├─ newly satisfiable? tell whoever asked
+      └─ build or adapt? a draft request for Capture
+```
+
+Each run of the `@puddleworks/harvester-reconcile` workflow searches the
+registry for every open need, records what is new or changed, and reassesses
+every open need. The answer is a report you read and a record other workflows
+can read.
+
+### Try it in five minutes
+
+In a swamp repository (`swamp repo init` makes one):
+
+```sh
+swamp extension pull @puddleworks/harvester
+swamp model create @puddleworks/harvester harvester
+
+# 1. Say what you need. Criteria are what a match must do; a|b means either word.
+swamp model method run harvester need \
+  --input statement="Find credentials committed anywhere in a git repository's history" \
+  --input 'criteria=git history, secret|credential' \
+  --input by="Security team"
+
+# 2. Search the registry and reassess every need.
+swamp workflow run @puddleworks/harvester-reconcile
+
+# 3. Read the answer.
+swamp data get harvester demand-md --json | jq -r .content
+```
+
+On the live registry that need gets **Reuse @puddleworks/git-history-secrets**,
+because its name contains "git", "history" and "secret", and the report says it
+is licensed but not installed in this repository yet.
+
+### Where needs come from
+
+| How                         | Command                                                                                                         | What is recorded                                                                                                  |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| A person or an agent asks   | `need` with `statement`, `by`, and optionally `criteria`, `importance` (1 to 5, default 3), `kind=agent`, `ref` | One need, with who asked and their reference.                                                                     |
+| Requests already in Capture | `importCapture` (`capture=` the Capture behavior, `as=` who reads, `scope=mine`, `available` or `shared`)       | Each request that still wants something built, with `capture:#12` as its reference. Closed ones are not imported. |
+| Repeated work Dredge found  | `importDredge --input path=<file>`, a `dredge-candidates/v1` file                                               | Each candidate scoring at least `minSwampability` (6), counted by how many threads it was seen in.                |
+
+**The same need twice is one need.** A need with the same reference as an
+existing one, or whose criteria share at least 60% of their words with an open
+need, adds its asker to that need instead of making a new one. The same asker
+twice counts once. Demand is the number of times it was asked (Dredge counts its
+threads) times its importance.
+
+**Criteria decide the match.** Without criteria, each meaningful word of the
+statement becomes one, leaving out small words and verbs every tool has, such as
+"find", "list" or "check". Words are compared in a rough root form, so
+"certificates" matches "certificate" and "expiring" matches "expire". Give
+criteria when the statement is vague, and use `a|b` when the same thing goes by
+two names (`secret|credential`).
+
+### Where capabilities come from
+
+- **The swamp registry.** `discover` runs `swamp extension search` with each
+  open need's words, keeps up to 20 hits, and reads `swamp extension info` for
+  hits that are new or have changed. It also rechecks capabilities an open need
+  relies on even when no search lists them, so a deprecation or removal is
+  noticed. A search made in the last 24 hours is not repeated (`searchTtlHours`,
+  or `force=true` to search anyway).
+- **Software and products outside the registry.** Record them with `offer`, for
+  example
+  `--input name=product:pagerduty --input kind=product --input
+  description="Alerts the on-call engineer by phone"`.
+  They are matched like extensions. Nothing is installed.
+
+For every capability Harvester keeps its version history, description, labels,
+licence, quality score, dependencies, repository and documentation link, when it
+was first and last seen, and every change: new, changed, deprecated, yanked,
+removed, restored.
+
+It also tracks how ready each one is **here**:
+
+| Readiness  | How Harvester knows                                                 |
+| ---------- | ------------------------------------------------------------------- |
+| discovered | Found in the registry or offered.                                   |
+| installed  | `swamp extension list` in this repository shows it pulled.          |
+| configured | `swamp model list` shows a behavior of one of its types.            |
+| verified   | A person ran `verify` with a note saying how they checked it works. |
+
+### How a recommendation is made
+
+For each open need Harvester checks every capability against every criterion. A
+criterion is met when all its words (or one word of each `a|b`) appear in the
+capability's name, labels or description. The collective's name (`@acme/`) does
+not count. Then, in this order:
+
+| Recommendation | When                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| **Reuse**      | One available capability meets every criterion.                                                        |
+| **Compose**    | Two or three available capabilities meet every criterion between them.                                 |
+| **Defer**      | The registry hasn't been searched for this need successfully yet: not enough evidence.                 |
+| **Adapt**      | The closest available capability meets at least half of the criteria.                                  |
+| **Build**      | Less than half is met, and demand is at least `minDemand` (3: one person asking at normal importance). |
+| **Defer**      | Less than half is met, and demand is below `minDemand`: not worth building yet.                        |
+
+A deprecated, yanked or removed capability is never recommended; the reason says
+it would have met the need. The recommendation is about **fit**. **Licence** and
+**readiness** are shown beside it, because "it does the job" and "we may use it
+here today" are different questions.
+
+Every recommendation comes with its evidence: for each candidate, which criteria
+it meets, which words matched and where, and what is missing.
+
+No AI model is used anywhere in this. The rules are simple enough to check by
+hand, they give the same answer every time, and they cost nothing to run
+([ADR 0012](docs/adr/0012-reconcile-demand-with-supply.md)).
+
+### What you get
+
+`reconcile` writes three things:
+
+- **The demand report** (`demandReport`, instance `demand-md`), in markdown:
+  newly satisfiable needs and whom to tell, needs that got worse, a table of
+  recommendations, ranked development opportunities, capabilities that would
+  help but aren't installed, each need's evidence, decided needs and supply
+  changes since the last run.
+- **The reconciliation record** (`reconciliation`, instance `current`) in format
+  `puddleworks.dev/harvester-reconciliation/v1`, for other workflows and agents
+  ([contract](docs/contracts/harvester-reconciliation-v1.md)).
+- **The ledger** (`ledger`): every need, capability, search and change, kept
+  between runs.
+
+**Development opportunities** are the needs to adapt or build, ranked by demand
+× (1 + the number of other needs missing the same thing) ÷ effort, where
+adapting counts as 1 and building as 2. A gap many needs share ranks higher,
+because one build serves them all.
+
+**For build and adapt**, each need carries a draft work request in the shape of
+Capture's `create_request` (title, description with the criteria and evidence,
+candidate extensions, `change`, and `harvester-need:<id>` as the idempotency
+key, so logging it twice gives the same request). Harvester logs nothing. Review
+the draft, check Capture for a similar request, and log it yourself; once agreed
+in Capture, Factory can build it.
+
+### Deciding
+
+A person closes the loop:
+
+```sh
+swamp model method run harvester resolve --input need=<id> --input outcome=satisfied \
+  --input capability=@puddleworks/git-history-secrets --input by="Security team" \
+  --input note="Installed and ran it on the main repo"
+swamp model method run harvester verify --input capability=@puddleworks/git-history-secrets \
+  --input by="Security team" --input note="Found the test key we planted"
+```
+
+`outcome` is `satisfied` (naming the capability), `deferred`, `declined` or
+`open` to reopen. Decided needs keep their history and are no longer reassessed.
+
+### Run it every week
+
+```sh
+swamp workflow run @puddleworks/harvester-reconcile
+swamp workflow trigger set @puddleworks/harvester-reconcile --schedule "0 7 * * 1"
+```
+
+### See the whole loop without the live registry
+
+`examples/scenario/run.sh` runs the full story through the real swamp CLI in a
+throwaway repository, with a recorded registry so the answer never changes: a
+need for renewing TLS certificates is captured; the registry has only a
+certificate viewer, so Harvester recommends **build**; the need stays open; a
+certificate rotator is published; Harvester discovers it, reassesses the need,
+marks it newly satisfiable and recommends **reuse**, telling the team that
+asked. It stops with an error if any step gives a different answer.
+
+```sh
+sh examples/scenario/run.sh
+```
+
+The same story is an automated test, the first of the needs tests in
+`extensions/models/harvester_test.ts`.
+
+### What it doesn't do yet
+
+- Calls from the harvest tracker are not yet brought in as needs.
+- It finds software outside the swamp registry only when you `offer` it.
+- It matches words, not meaning: a capability described in other words is missed
+  until a criterion names that word as an alternative. The evidence shows what
+  matched, so a wrong match is easy to spot.
+
+[GAP-ANALYSIS.md](GAP-ANALYSIS.md) lists what is done and what is next.
+
+## Tracking a harvest between teams
+
+The rest of this README covers the harvest tracker. It records evidence of
+useful work, buyer interest, negotiation and collaboration, with explicit
+decisions to defer, decline or adopt, following the activities in Matthew
+Skelton's harvesting diagram (Team Topologies, Conflux 2024). A person decides
+every move: Harvester never deprecates, transfers, publishes, contacts anyone or
+requires teams to use an offering.
 
 The source is the harvesting diagram on printed page 69 of the
 [ProductTank Auckland slides][slides]. The [talk][talk] describes negotiation
@@ -180,9 +407,11 @@ GitHub over HTTPS. For an Amp-hosted repository it runs `git clone`,
 `swamp extension info`, `swamp extension quality` on a temporary copy, and
 `git rev-parse`, `git remote get-url` and `git ls-files` in the checkout
 (below). `checkCapture` runs `swamp behavior run <capture> find_similar` and
-`add_requester` in the same repository (below). Those are the only commands it
-runs. Tracked extension names must match `@collective/name` before they are
-passed to one.
+`add_requester` in the same repository (below). For needs, `discover` runs
+`swamp extension search <words>`, `swamp extension info`, `swamp extension list`
+and `swamp model list`, and `importCapture` runs Capture's `list_requests`.
+Those are the only commands it runs. Tracked extension names must match
+`@collective/name` before they are passed to one.
 
 Inside a swamp repository (create one with `swamp repo init` if you don't have
 one), pull the extension and create its model once:
@@ -519,11 +748,11 @@ profile emails.
 
 ## Limits
 
-This remains a tracker for extensions someone deliberately tracks, not a
-registry-wide harvesting programme. Calls need no extension, and the report
-lists open calls nobody has answered yet. A call cannot be edited or reopened:
-close it with a reason and post a new one. A recorded adoption cannot be
-withdrawn, only retired with a reason. Another team's extension is tracked
+The harvest tracker remains a tracker for extensions someone deliberately
+tracks, not a registry-wide harvesting programme. Calls need no extension, and
+the report lists open calls nobody has answered yet. A call cannot be edited or
+reopened: close it with a reason and post a new one. A recorded adoption cannot
+be withdrawn, only retired with a reason. Another team's extension is tracked
 read-only: Harvester never changes it, opens pull requests on it or contacts its
 owners. `discoveryNotes` connects nominations to conferences, communities and
 outreach; Harvester does not conduct those activities or automatically enrol

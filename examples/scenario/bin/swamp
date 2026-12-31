@@ -1,0 +1,16 @@
+#!/bin/sh
+# Stands in for swamp in the scenario: `extension search` and `extension info`
+# answer from the recorded registry in $HARVESTER_SCENARIO_REGISTRY; every
+# other command goes to the real swamp in $HARVESTER_REAL_SWAMP.
+set -eu
+if [ "${1:-}" = extension ] && [ "${2:-}" = search ]; then
+  cat "$HARVESTER_SCENARIO_REGISTRY/search.json"
+  exit 0
+fi
+if [ "${1:-}" = extension ] && [ "${2:-}" = info ]; then
+  file="$HARVESTER_SCENARIO_REGISTRY/info/$(printf '%s' "$3" | tr '@/' '_-').json"
+  if [ -f "$file" ]; then cat "$file"; exit 0; fi
+  printf '{"error":"Extension %s not found in the registry."}\n' "$3"
+  exit 1
+fi
+exec "$HARVESTER_REAL_SWAMP" "$@"

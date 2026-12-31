@@ -1,0 +1,18 @@
+{
+  "name": "@acme/tls-inspect",
+  "description": "Shows the TLS certificate chain a server presents.",
+  "repository": "https://github.com/acme/tls-inspect",
+  "homepageUrl": null,
+  "license": "MIT",
+  "labels": ["tls"],
+  "latestVersion": "2026.11.01.1",
+  "updatedAt": "2026-11-01T00:00:00.000Z",
+  "yankedAt": null,
+  "yankReason": null,
+  "deprecatedAt": null,
+  "deprecationReason": null,
+  "repositoryVerified": true,
+  "pullCount": 120,
+  "score": { "percentage": 93, "grade": "A" },
+  "dependencies": []
+}

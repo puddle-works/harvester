@@ -1,0 +1,35 @@
+id: 9f6a0eea-3728-442d-a935-cba35c847cca
+name: "@puddleworks/harvester-reconcile"
+description: Search the registry for every open need, then reassess each need against what exists and write the demand report.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "15m"
+inputs:
+  type: object
+  properties:
+    force:
+      type: boolean
+      description: Search again even for queries searched in the last day.
+      default: false
+  required: []
+jobs:
+  - name: reconcile
+    steps:
+      - name: discover
+        task:
+          type: model_method
+          modelIdOrName: harvester
+          methodName: discover
+          inputs:
+            force: ${{ inputs.force }}
+      - name: reconcile
+        dependsOn:
+          - step: discover
+            condition:
+              type: succeeded
+        task:
+          type: model_method
+          modelIdOrName: harvester
+          methodName: reconcile
+          inputs: {}
