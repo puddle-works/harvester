@@ -17,6 +17,7 @@ import {
   renderSupply,
   type Review,
   type SupplyFacts,
+  UNSAFE_TO_PASTE,
 } from "./supply.ts";
 
 const NOW = "2026-12-01T12:00:00.000Z";
@@ -501,6 +502,49 @@ Deno.test("untrusted rubric and registry text cannot add lines to a draft", () =
     1,
   );
   assertEquals(lines.filter((l) => l.startsWith("Repository:")).length, 1);
+});
+
+Deno.test("the README's gh commands search for and open the draft as Harvester writes it", async () => {
+  const readme = await Deno.readTextFile(
+    new URL("../../../README.md", import.meta.url),
+  );
+  const { draft } = assess(
+    parseSupply(info({
+      name: "@acme/tool",
+      repository: "https://github.com/acme/tool",
+      license: null,
+    })),
+    [],
+    NOW,
+  );
+  // Step 1 must search every issue for the reference as one phrase.
+  const search = `gh issue list --repo acme/tool --state all --search '"${
+    draft!.externalRef
+  }"'`;
+  const create = `--title '${draft!.title}'`;
+  assert(readme.includes(search), search);
+  assert(readme.includes(create), create);
+  assert(readme.indexOf(search) < readme.indexOf(create));
+});
+
+Deno.test("a draft whose name, version or repository could break the README's quoted commands says not to paste it", () => {
+  const draft = (over: Record<string, unknown>) =>
+    assess(parseSupply(info({ license: null, ...over })), [], NOW);
+  const cases: [Record<string, unknown>, boolean][] = [
+    [{}, true],
+    [{ repository: "http://www.GitHub.com/pw/x.git" }, true],
+    [{ repository: "git+https://github.com/pw/x.git" }, true],
+    [{ latestVersion: "1.0'$(id)'" }, false],
+    [{ latestVersion: '1.0"' }, false],
+    [{ name: "@pw/to`id`ol" }, false],
+    [{ repository: "https://github.com/pw/x;id" }, false],
+    [{ repository: "https://github.com/pw/x y" }, false],
+  ];
+  for (const [over, safe] of cases) {
+    const md = renderSupply([draft(over)], [], NOW, ["pw"]);
+    assert(md.includes("### Lower the adoption barriers"), md);
+    assertEquals(md.includes(UNSAFE_TO_PASTE), !safe, JSON.stringify(over));
+  }
 });
 
 Deno.test("an issue or failure is never dropped for an odd id or verdict spelling", () => {

@@ -386,6 +386,19 @@ export function quiet(text: string): string {
   );
 }
 
+/**
+ * Whether every part of a draft the README's gh commands take holds only
+ * letters, digits and `@ / . _ : + ~ -`. A quote, `$`, a space or anything
+ * else from the registry could break out of the commands' quotes.
+ */
+export function pasteSafe(...parts: (string | null)[]): boolean {
+  return parts.every((t) => /^[A-Za-z0-9@/._:+~-]*$/.test(t ?? ""));
+}
+
+/** Put under a draft whose values aren't safe to paste into a shell. */
+export const UNSAFE_TO_PASTE =
+  "Its name, version or repository holds a character the README's gh commands can't quote safely: don't paste them; send this draft to the portfolio manager.";
+
 function draftFor(a: Omit<Assessment, "draft">): IssueDraft {
   const name = a.extension;
   const version = a.version ?? "unpublished";
@@ -540,6 +553,9 @@ export function renderSupply(
         "Not on GitHub, so it can't be an issue there: send this draft to the portfolio manager for BACKLOG.md.",
         "",
       );
+    }
+    if (!pasteSafe(a.extension, a.version, a.draft.repository)) {
+      out.push(UNSAFE_TO_PASTE, "");
     }
     out.push(
       `External reference: ${a.draft.externalRef}`,
