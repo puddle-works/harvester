@@ -71,13 +71,17 @@ export interface CaptureMatch {
  * `possible`: the closest request scored below the bar, so a person decides.
  * `none`: nothing close. `failed`: Capture couldn't be asked, and `error`
  * says why; with `request` set, adding to that request failed, and the next
- * run tries that request again.
+ * run tries that request again. `settled`: a person decided where the call
+ * belongs, in `note`; `request` is the one last seen, and checkCapture leaves
+ * the record alone until settleCapture resets it.
  */
 export interface CaptureCheck {
   checkedAt: string;
-  outcome: "added" | "possible" | "none" | "failed";
+  outcome: "added" | "possible" | "none" | "failed" | "settled";
   request: CaptureMatch | null;
   error: string | null;
+  /** What the person decided, for `settled`; null or missing otherwise. */
+  note?: string | null;
 }
 
 /** The sourceRef a call is known by in Capture, the same every time. */

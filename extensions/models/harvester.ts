@@ -228,7 +228,7 @@ const CallSchema = z.object({
   // Calls checked against Capture before checkCapture existed have none.
   capture: z.object({
     checkedAt: z.string(),
-    outcome: z.enum(["added", "possible", "none", "failed"]),
+    outcome: z.enum(["added", "possible", "none", "failed", "settled"]),
     request: z.object({
       id: z.string(),
       number: z.number().int().nullable(),
@@ -238,6 +238,8 @@ const CallSchema = z.object({
       askedBy: z.number().int(),
     }).nullable(),
     error: z.string().nullable(),
+    // Checks recorded before settleCapture existed carry no note.
+    note: z.string().nullable().default(null),
   }).nullable().default(null),
 });
 
@@ -287,6 +289,11 @@ export interface CapturePort {
 }
 
 const CAPTURE_TIMEOUT_MS = 30_000;
+/**
+ * How many matches checkCapture asks find_similar for: Capture's most. A
+ * list this long may have cut off the request a call belongs to.
+ */
+export const SIMILAR_MAX = 20;
 /** A behavior name or email; anything else never becomes an argument. */
 const BEHAVIOR_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 
@@ -359,7 +366,11 @@ export function swampCapture(
   };
   return {
     similar: async (text, sourceRef) => {
-      const out = await run("find_similar", { text, sourceRef, max: 3 });
+      const out = await run("find_similar", {
+        text,
+        sourceRef,
+        max: SIMILAR_MAX,
+      });
       const artifact = Array.isArray(out.dataArtifacts)
         ? out.dataArtifacts.find((a) => a?.name === "similar-latest")
         : undefined;
@@ -831,7 +842,8 @@ export const model = {
     {
       toVersion: "2026.12.31.1",
       description:
-        "Adds demand and supply reconciliation: need, importCalls, importCapture, importDredge, offer, discover, reconcile, verify and resolve, the ledger and reconciliation resources and the demandReport file. assessSupply issue drafts put @names and #numbers in code spans, and checkCapture no longer retries a request Capture lists as a duplicate. Existing tracked extensions, calls and assessments are unchanged.",
+        "Adds demand and supply reconciliation: need, importCalls, importCapture, importDredge, offer, discover, reconcile, verify and resolve, the ledger and reconciliation resources and the demandReport file. " +
+        "assessSupply issue drafts put @names and #numbers in code spans, checkCapture no longer retries a request Capture lists as a duplicate, asks Capture for 20 matches instead of 3, and settleCapture records what a person decided about a call's place in Capture (a Capture check gains note, null on checks stored before). Existing tracked extensions, calls and assessments are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -1541,9 +1553,17 @@ export const model = {
           : undefined;
         if (!call) throw new Error(`No call '${args.call}'.`);
         if (call.closedAt) throw new Error(`Call '${args.call}' is closed.`);
+        const previous = call.capture ?? null;
+        if (previous?.outcome === "settled") {
+          // A person decided; Harvester doesn't second-guess them.
+          context.logger.info(
+            "Call {id}'s place in Capture was settled by a person; settleCapture with reset checks it again",
+            { id: call.id },
+          );
+          return save(context, state);
+        }
         const checkedAt = new Date().toISOString();
         const sourceRef = captureRef(call);
-        const previous = call.capture ?? null;
         const kept = keptRequest(previous);
         // Added once already: Capture has it, and it stays with that request.
         const alreadyAdded = previous?.outcome === "added" && kept !== null;
@@ -1580,14 +1600,18 @@ export const model = {
               ? { ...previous!, error: `Capture couldn't be asked: ${error}` }
               : { checkedAt, outcome: "failed", request: null, error };
           }
+          const listed = matches.find((m) => kept && m.id === kept.id);
           if (
             kept &&
-            !matches.some((m) => m.id === kept.id && m.status !== "duplicate")
+            (listed
+              ? listed.status === "duplicate"
+              : matches.length < SIMILAR_MAX)
           ) {
-            // Closed as a duplicate (gone from the list, or still listed with
-            // status duplicate), or no longer among the closest. Capture
-            // refuses to add to a duplicate, so it isn't tried again, and the
-            // call goes nowhere else, as it may already be counted there.
+            // Closed as a duplicate: gone from a list that had room for it,
+            // or still listed with status duplicate. Capture refuses to add
+            // to a duplicate, so it isn't tried again, and the call goes
+            // nowhere else, as it may already be counted there. A full list
+            // may only have cut it off, so that case goes on as if listed.
             context.logger.warn(
               "Call {id}'s request {request} is no longer among Capture's matches; it stays with it",
               { id: call.id, request: `#${kept.number ?? kept.id}` },
@@ -1636,6 +1660,45 @@ export const model = {
           request: check.request
             ? `#${check.request.number ?? check.request.id}`
             : "",
+        });
+        return save(context, state);
+      },
+    },
+    settleCapture: {
+      description:
+        "Record what a person decided about a call's place in Capture, with the reason, such as which request it belongs to once its own was closed as a duplicate. checkCapture then leaves the call alone. With reset, clear the record instead, so the next checkCapture judges the call afresh. Changes nothing in Capture.",
+      arguments: z.object({
+        call: z.string().describe("The call whose Capture record to settle."),
+        note: z.string().trim().min(1).max(500).describe(
+          "What the person decided and why.",
+        ),
+        reset: z.boolean().default(false).describe(
+          "Clear the call's Capture record so the next checkCapture starts afresh.",
+        ),
+      }),
+      execute: async (
+        args: { call: string; note: string; reset?: boolean },
+        context: Ctx,
+      ) => {
+        const state = await load(context);
+        const call = Object.hasOwn(state.calls, args.call)
+          ? state.calls[args.call]
+          : undefined;
+        if (!call) throw new Error(`No call '${args.call}'.`);
+        state.calls[call.id] = {
+          ...call,
+          capture: args.reset ? null : {
+            checkedAt: new Date().toISOString(),
+            outcome: "settled",
+            request: call.capture?.request ?? null,
+            error: null,
+            note: args.note,
+          },
+        };
+        context.logger.info("Call {id}'s Capture record {what}: {note}", {
+          id: call.id,
+          what: args.reset ? "reset" : "settled",
+          note: args.note,
         });
         return save(context, state);
       },

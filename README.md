@@ -398,8 +398,7 @@ collective token works too: it has no username, so its own collective is used.
 Harvester reads the registry by running `swamp auth whoami` and
 `swamp extension info` as subprocesses, so `swamp` must be on your `PATH`.
 `report` and `assessSupply` also run
-`swamp extension search --collective
-<own-collective>`: one listing per
+`swamp extension search --collective <own-collective>`: one listing per
 collective, with pages of 100 when needed. `assessSupply` then runs
 `swamp extension info` once per listed extension and reads review files from
 GitHub over HTTPS. For an Amp-hosted repository it runs `git clone`,
@@ -704,7 +703,8 @@ than claiming a failed addition succeeded. Without `readOnly`, the existing
 requester-adding behavior below remains the default. Desk #43's workflow test
 must assert `readOnly: true`.
 
-It runs Capture's `find_similar` with the call's need, then:
+It runs Capture's `find_similar` with the call's need, asking for the 20 closest
+requests, the most Capture gives, then:
 
 - **A close match** (score at least `minScore`, 0.8 unless you set it): it runs
   Capture's `add_requester` on that request, naming the call's platform, with
@@ -719,7 +719,8 @@ It runs Capture's `find_similar` with the call's need, then:
   despite the failure; trying again then changes nothing. If Capture no longer
   lists that request, or lists it with status `duplicate` (Capture won't add to
   a duplicate), it isn't tried again, and the report says a person decides where
-  the call belongs.
+  the call belongs. If all 20 places go to other requests, that request may only
+  have been cut off, so it is tried again.
 - **If someone closes that request as a duplicate** in Capture, the call stays
   with it, and the report keeps showing it as it was last seen, noting that
   Capture no longer lists it. Capture counts the call's platform on the request
@@ -732,6 +733,18 @@ It runs Capture's `find_similar` with the call's need, then:
   nobody. A person decides.
 - **No match**: it records that, and a person decides whether to log a new
   request. Harvester never logs one itself.
+
+When a person has decided, record it with `settleCapture` and a note. From then
+on `checkCapture` leaves that call alone, and the report shows "Settled by a
+person:" with the note. Nothing changes in Capture; make the change there
+yourself, such as adding the platform to the request it now belongs to. To have
+Harvester check the call again, run `settleCapture` with `reset`, which clears
+what it found:
+
+```sh
+swamp model method run harvester settleCapture --input call=secrets-in-history --input note="Belongs to #12; added Payments there"
+swamp model method run harvester settleCapture --input '{"call":"secrets-in-history","note":"#12 reopened","reset":true}'
+```
 
 The report shows what it found on each call, such as "In Capture as #9 …
 Payments platform is one of its requesters" or "Not in Capture yet: a person

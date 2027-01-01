@@ -11,10 +11,12 @@ import {
 } from "jsr:@std/assert@1";
 import { createModelTestContext } from "jsr:@swamp-club/swamp-testing@0.20261030.68";
 import {
+  CandidatesSchema,
   type CapturePort,
   githubReviews,
   model,
   type RegistryPort,
+  SIMILAR_MAX,
   type SupplySource,
   swampCapture,
 } from "./harvester.ts";
@@ -1604,6 +1606,7 @@ const addedTo9: CaptureCheck = {
   outcome: "added",
   request: match(0.8),
   error: null,
+  note: null,
 };
 
 Deno.test("checkCapture rerun: a call added to one request is never added to another that now scores higher", async () => {
@@ -1728,6 +1731,31 @@ Deno.test("checkCapture never retries a failed add on a request Capture no longe
   assertEquals([again.added, again.check.request?.id], [[], "req-9"]);
 });
 
+Deno.test("checkCapture asks Capture for its longest list, and retries a failed add when a full list only cut the request off", async () => {
+  assertEquals(SIMILAR_MAX, 20);
+  const failedOn9: CaptureCheck = {
+    checkedAt: "2026-12-18T10:00:00.000Z",
+    outcome: "failed",
+    request: match(0.9),
+    error: "timed out",
+  };
+  // A full list of closer requests: req-9 may only have dropped below them.
+  const full = Array.from({ length: SIMILAR_MAX }, (_, i) => ({
+    ...match(0.95),
+    id: `req-${100 + i}`,
+    number: 100 + i,
+  }));
+  const { added, check } = await checkCapture(full, 0.8, {
+    previous: failedOn9,
+  });
+  assertEquals(added.map((a) => a.id), ["req-9"]);
+  assertEquals([check.outcome, check.request?.id, check.error], [
+    "added",
+    "req-9",
+    null,
+  ]);
+});
+
 Deno.test("checkCapture doesn't retry a failed add on a request Capture still lists but has closed as a duplicate", async () => {
   const failedOn9: CaptureCheck = {
     checkedAt: "2026-12-18T10:00:00.000Z",
@@ -1752,6 +1780,95 @@ Deno.test("checkCapture doesn't retry a failed add on a request Capture still li
     check.error,
     "Capture no longer lists this request, so adding to it isn't tried again; a person decides where the call belongs.",
   );
+});
+
+async function settleCapture(
+  previous: CaptureCheck | null,
+  args: { note: string; reset?: boolean },
+) {
+  const { context, getWrittenResources } = createModelTestContext({
+    storedResources: {
+      candidates: {
+        candidates: {},
+        calls: {
+          "secrets-in-history": {
+            ...secretsCall.calls["secrets-in-history"],
+            capture: previous,
+          },
+        },
+      },
+    },
+  });
+  await model.methods.settleCapture.execute(
+    { call: "secrets-in-history", ...args },
+    context,
+  );
+  const w = getWrittenResources()[0] as unknown as {
+    data: { calls: Record<string, { capture: CaptureCheck | null }> };
+  };
+  return w.data.calls["secrets-in-history"].capture;
+}
+
+Deno.test("settleCapture records a person's decision, which checkCapture then leaves alone until it is reset", async () => {
+  const stuckOn9: CaptureCheck = {
+    checkedAt: "2026-12-18T10:00:00.000Z",
+    outcome: "failed",
+    request: match(0.9),
+    error:
+      "Capture no longer lists this request, so adding to it isn't tried again; a person decides where the call belongs.",
+  };
+  const settled = await settleCapture(stuckOn9, {
+    note: "Belongs to #12; Bea added Payments there.",
+  });
+  assertEquals({ ...settled!, checkedAt: "" }, {
+    checkedAt: "",
+    outcome: "settled",
+    request: match(0.9),
+    error: null,
+    note: "Belongs to #12; Bea added Payments there.",
+  });
+  assert(
+    reportOf(settled!).includes(
+      'Settled by a person: Belongs to #12; Bea added Payments there. Last seen in Capture as #9 "Scan git history for leaked secrets" (draft).',
+    ),
+  );
+  // A closer request, or a Capture that can't be asked: nothing changes.
+  for (
+    const matches of [
+      [{ ...match(1), id: "req-12", number: 12 }],
+      new Error(
+        "timed out",
+      ),
+    ]
+  ) {
+    const rerun = await checkCapture(matches, 0.8, { previous: settled });
+    assertEquals([rerun.added, rerun.check], [[], settled]);
+  }
+  // Reset: the record is cleared, and the next check judges afresh.
+  assertEquals(
+    await settleCapture(settled, { note: "Check again", reset: true }),
+    null,
+  );
+  const fresh = await checkCapture(
+    [{ ...match(1), id: "req-12", number: 12 }],
+    0.8,
+    { previous: null },
+  );
+  assertEquals(fresh.added.map((a) => a.id), ["req-12"]);
+});
+
+Deno.test("a Capture check stored before settleCapture existed reads with no note", () => {
+  const stored = CandidatesSchema.parse({
+    candidates: {},
+    calls: {
+      c: {
+        ...secretsCall.calls["secrets-in-history"],
+        id: "c",
+        capture: { ...addedTo9, note: undefined },
+      },
+    },
+  });
+  assertEquals(stored.calls.c.capture?.note, null);
 });
 
 Deno.test("checkCapture treats an added record with no request as never added", async () => {
@@ -1864,7 +1981,7 @@ Deno.test("swampCapture runs swamp behavior run with JSON inputs in the reposito
       JSON.stringify({
         text: "Scan history",
         sourceRef: "harvester:c",
-        max: 3,
+        max: SIMILAR_MAX,
         as: "bea@example.com",
       }),
       "--literal-inputs",

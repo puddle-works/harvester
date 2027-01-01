@@ -84,6 +84,10 @@ function inCapture(call: CapabilityCall): string {
       return r
         ? ` Adding ${call.platform} to ${ref} in Capture isn't confirmed: ${check.error}`
         : ` Capture couldn't be asked: ${check.error}`;
+    case "settled":
+      return ` Settled by a person: ${check.note}${
+        ref ? ` Last seen in Capture as ${ref}.` : ""
+      }`;
   }
 }
 
